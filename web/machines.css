@@ -12,6 +12,8 @@
 h2.machine-name{font-size:19px}
 .machine-extra{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-inline-start:auto}
 .machine-extra:empty{display:none}
+.machine-extra{order:2}
+.machine-update{order:1}
 .machine-extra .btn,.machine-page>* .btn{white-space:normal}
 .machine-page{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:14px;padding-bottom:24px}
 .machine-page>*{justify-self:stretch}
@@ -36,6 +38,11 @@ h2.machine-name{font-size:19px}
 .machine-page .resource .fill{fill:currentColor}
 .machine-page .stressed :is(b,svg){color:var(--warning,#965511)}
 @media(max-width:600px){
+ .machine-open{flex-basis:150px}
+ .machine-head .machine-words{flex-basis:110px}
+ .machine-extra{order:1}
+ .machine-update{order:2}
+ .machine-extra:not(:empty)+.machine-update{flex-basis:100%}
  .machine-page .resources{grid-template-columns:1fr;gap:12px}
  .machine-readings,.machine-reserves{padding:14px}
 }

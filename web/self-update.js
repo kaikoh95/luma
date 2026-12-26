@@ -54,7 +54,7 @@ export function updatePart(device, row, {call, refresh, draft = () => false}) {
   if (action === 'update') {
     const button = document.createElement('button')
     button.type = 'button'
-    button.className = 'btn'
+    button.className = 'btn primary'
     button.textContent = 'Update'
     button.onclick = async () => {
       const luma = row.luma

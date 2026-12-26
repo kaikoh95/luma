@@ -9,18 +9,18 @@ export function workspaceAccounts({host,send,pair,report}){
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
-  dialog.innerHTML=`<h2 id="wa-title">Someone else’s computer</h2>
+  dialog.innerHTML=`<h2 id="wa-title">Someone else’s machine</h2>
     <div id="wa-choose">
-      <p>Whose computer is it?</p>
+      <p>Whose machine is it?</p>
       <button type="button" class="wa-choice" id="wa-create">
-        ${icon('Laptop')}<span><b>My computer</b><small>Give it owner access, including my shared clipboard.</small></span>${icon('ChevronRight')}
+        ${icon('Laptop')}<span><b>My machine</b><small>Give it owner access, including my shared clipboard.</small></span>${icon('ChevronRight')}
       </button>
       <button type="button" class="wa-choice" id="wa-other">
-        ${icon('UsersRound')}<span><b>Someone else’s computer</b><small>Choose a member. They decide what to share.</small></span>${icon('ChevronRight')}
+        ${icon('UsersRound')}<span><b>Someone else’s machine</b><small>Choose a member. They decide what to share.</small></span>${icon('ChevronRight')}
       </button>
     </div>
     <div id="wa-invite" hidden>
-      <label class="field" for="wa-member">Who owns this computer?</label>
+      <label class="field" for="wa-member">Who owns this machine?</label>
       <select id="wa-member" aria-describedby="wa-member-info"></select>
       <p id="wa-member-info"></p>
     </div>
@@ -34,7 +34,7 @@ export function workspaceAccounts({host,send,pair,report}){
         <label class="field" for="wa-link">Private one-time link</label>
         <input type="password" readonly autocomplete="off" id="wa-link" spellcheck="false">
       </div>
-      <p>In Luma on the new computer, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. <span id="wa-next"></span></p>
+      <p>In Luma on the new machine, select <b>+</b> beside <b>Machines</b>, then <b>Pair</b>. <span id="wa-next"></span></p>
       <small>On Windows, enter it on the welcome screen and choose <b>Connect to coordinator</b>.</small>
       <small id="wa-expiry"></small>
     </div>
@@ -125,7 +125,7 @@ export function workspaceAccounts({host,send,pair,report}){
     if(!request?.id || !input.value || request.expires<=Date.now()) return
     try{
       await navigator.clipboard.writeText(input.value)
-      if(active===request) update((input===code?'Code':'Link')+' copied. Paste it only in Luma on the new computer.')
+      if(active===request) update((input===code?'Code':'Link')+' copied. Paste it only in Luma on the new machine.')
     }catch{
       if(active!==request) return
       if(input===field){
@@ -170,16 +170,16 @@ export function workspaceAccounts({host,send,pair,report}){
       $('wa-link-card').hidden=hasCode
       copy.querySelector('span').textContent=hasCode?'Copy code':'Copy link'
       $('wa-next').textContent=hasCode?'Enter this code.':'Paste the link.'
-      $('wa-access').textContent=personal?'Only use this on your own computer. It grants owner access.':
-        'Send this privately to '+target.name+'. They choose whether to share their computer.'
+      $('wa-access').textContent=personal?'Only use this on your own machine. It grants owner access.':
+        'Send this privately to '+target.name+'. They choose whether to share their machine.'
       $('wa-expiry').textContent='Expires at '+new Date(expires).toLocaleTimeString()+'. Keep this window open until paired.'
       $('wa-choose').hidden=$('wa-invite').hidden=invite.hidden=back.hidden=true
       $('wa-ready').hidden=copy.hidden=false
       close.textContent='Cancel pairing'
-      update('Waiting for the new computer…')
+      update('Waiting for the new machine…')
       copy.focus()
       timer=setTimeout(()=>{
-        if(request===active){clear();report('The invitation expired. Add the computer again for a new one.')}
+        if(request===active){clear();report('The invitation expired. Add the machine again for a new one.')}
       },Math.max(0,expires-Date.now()))
     }catch(error){
       if(active!==request) return
@@ -216,11 +216,11 @@ export function workspaceAccounts({host,send,pair,report}){
         if(state.browserSession.openInvitation===active.id) active.seen=true
         else{
           // A fast redemption can happen between polls. A member's private
-          // computer may stay invisible, so a closed link alone proves nothing.
+          // machine may stay invisible, so a closed link alone proves nothing.
           const added=state.devices.find(d=>d.platform!=='web' && d.accountId===active.target && !active.known.has(d.id))
           if(active.seen || added){
             clear()
-            report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared computers.')
+            report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared machines.')
           }
         }
       }
@@ -245,7 +245,7 @@ export function workspaceAccounts({host,send,pair,report}){
       $('wa-guide').textContent=owner?
         'Invite members or change access in Constellation → People on your coordinator.':
         state.account.role==='owner'?'Update and link your coordinator to pair more devices here.':
-        'Ask the Constellation owner for a private pairing link. You choose which computers to share.'
+        'Ask the Constellation owner for a private pairing link. You choose which machines to share.'
     }
   }
 }

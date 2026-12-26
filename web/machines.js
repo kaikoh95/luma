@@ -57,11 +57,16 @@ const stateLine = (device, row) =>
   ]
     .filter(Boolean)
     .join(' · ')
+/** @returns {[any[], any[]]} what stands beside the name, and the part of the update */
 const beside = (device, row, extra, update) => [
-  ...(update ? updatePart(device, row, update) : []),
-  ...(extra?.(device, row) ?? [])
+  extra?.(device, row) ?? [],
+  update ? updatePart(device, row, update) : []
 ]
-const looks = nodes => nodes.map(node => [node.tagName, node.dataset?.do, node.textContent])
+const looks = more => more.flat().map(node => [node.tagName, node.dataset?.do, node.textContent])
+const sides = (document, [extra, update]) => [
+  element(document, 'div', 'machine-extra', ...extra),
+  element(document, 'div', 'machine-extra machine-update', ...update)
+]
 
 function words(document, tag, device, row) {
   return element(
@@ -112,7 +117,7 @@ export function machineList(host, {state, open, extra, update}) {
               glyph(document, shape(device)),
               words(document, 'span', device, row)
             ),
-            element(document, 'div', 'machine-extra', ...more)
+            ...sides(document, more)
           )
       ]
     })
@@ -151,7 +156,7 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
           'machine-head',
           glyph(document, shape(device)),
           words(document, 'h2', device, row),
-          element(document, 'div', 'machine-extra', ...more)
+          ...sides(document, more)
         )
     ],
     [

@@ -446,13 +446,14 @@ function renderRail(waiting,attention){
       button.dataset.do='device'
       return button
     }))
+    selectSidebarPage(view,poolMachine)
     if(state.linkedMac) list.insertAdjacentHTML('beforeend',`<button data-do="link-open">${icon('Link2')}<span class="cut">${esc(state.linkedMac.accountName)} · Linked</span>${presence(state.linkedMac)}</button>`)
   }
   const count=String(waiting+attention.length+linkedPending()||'')
   if($('#count').textContent!==count) $('#count').textContent=count
-  if(changed('nav',view)){
+  if(changed('nav',[view,poolMachine])){
     const child=['activity','install'].includes(view)
-    selectSidebarPage(view)
+    selectSidebarPage(view,poolMachine)
     $('#settings-index').hidden=view!=='settings' && view!=='account'
     $('#settings-permissions').hidden=!handlers?.lumaPermissions
     content.hidden=view==='settings'||view==='account'

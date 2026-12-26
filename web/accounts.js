@@ -21,7 +21,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
     const data=state(),host=data.assistance?.hostAvailable??data.assistance?.available,upstream=data.assistance?.upstream
     const directCount=(data.assistance?.trustedCount||0)-Number(!!upstream?.trusted)
     return listTitle('People',button('people-add',icon('Plus')+'Add member'))+
-      '<p class="meta">Each member has their own chats, notes and clipboard. Choose which computers they can use.</p>'+
+      '<p class="meta">Each member has their own chats, notes and clipboard. Choose which machines they can use.</p>'+
       (host && upstream && !upstream.own?`<section class="intro-panel">
         <strong>Linked account · Screen control</strong>
         <p>Choose how your linked account can access this screen.</p>
@@ -30,14 +30,14 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
           <span class="flex"></span><b>${upstream.trusted?'Full control':upstream.enabled?'Ask each time':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
       (upstream?.terminalAvailable && !upstream.own?`<section class="intro-panel">
         <strong>Linked account · tmux access</strong>
-        <p>Allow the linked account owner to manage terminals on this computer without sharing its screen.</p>
+        <p>Allow the linked account owner to manage terminals on this machine without sharing its screen.</p>
         <button class="account-device screen-access" data-do="assist-terminal-access" ${upstream.terminalDirect || data.linkedMac?.online?'':'disabled'}>
           ${icon('Monitor')}<span class="cut">${esc(data.linkedMac?.accountName||'Linked account')}${data.linkedMac?.online?'':' · Offline'}</span>
           <span class="flex"></span><b>${upstream.terminalDirect?'Allowed':'Off'}</b>${icon('ChevronRight')}</button></section>`:'')+
       data.accounts.map(a=>{
         const me=a.id===data.account.id
         const devices=data.managedDevices.filter(d=>d.accountId===a.id)
-        const computers=devices.filter(d=>d.platform!=='web').length+Number(me)
+        const machines=devices.filter(d=>d.platform!=='web').length+Number(me)
         // A desktop sign-in alone doesn't identify a portal link. Never put
         // the owner's email on a member, private browser or ambiguous link.
         const email=me && ownerRow({},data) && data.cloud?.signedIn && data.cloud.paired &&
@@ -46,7 +46,7 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
         const grants=data.shares.filter(s=>s.accountId===a.id)
         return `<article class="goal person">
           <div class="row"><span class="monogram">${esc(Array.from(a.name)[0].toUpperCase())}</span>
-          <div class="flex person-name"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${computers} computer${computers===1?'':'s'}</div></div>
+          <div class="flex person-name"><strong>${esc(a.name)}</strong><div class="meta">${me?'Owner · You':'Member'} · ${machines} machine${machines===1?'':'s'}</div></div>
           ${small('people-edit','Pencil',me?'Rename owner':'Rename member',a.id)}${me?'':small('people-remove','Trash2','Remove member',a.id)}</div>
           ${devices.map(d=>connection(d,a,email)).join('')}
           ${grants.map(s=>`<button class="account-device grant" data-do="people-grant" data-id="${a.id}/${s.deviceId}">${icon('Link2')}<span class="cut">${esc(own().find(d=>d.id===s.deviceId)?.name)} · ${s.capabilities.length} allowed</span>${icon('ChevronRight')}</button>`).join('')}
@@ -81,10 +81,10 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
         return toast('Disconnected')
       }
       const web=d.platform==='web',portal=web && d.cloud
-      const title=portal?'Disconnect portal access?':web?'Disconnect private browser?':'Disconnect computer?'
+      const title=portal?'Disconnect portal access?':web?'Disconnect private browser?':'Disconnect machine?'
       const scope=portal?'Every browser using this portal link for <b>'+esc(account.name)+'</b> will lose access to this Constellation. Synced web chats for this link will be removed.':
         web?'Only the private browser <b>'+esc(d.name)+'</b> will lose access.':
-        'Requests and clipboard sync will stop for <b>'+esc(d.name)+'</b>. Files already on the computer stay there.'
+        'Requests and clipboard sync will stop for <b>'+esc(d.name)+'</b>. Files already on the machine stay there.'
       const help=portal?'<br><br>To leave just one browser, choose <b>Sign out</b> in that browser instead.':''
       const also=data.pairedBy?.[d.id]
       const stops=also?' Full control also stops for '+esc(also.join(', '))+', which it paired. They stay paired.':''
@@ -92,8 +92,8 @@ export function accountsPanel({state,button,small,esc,icon,modal,confirmModal,cl
         'people-confirm-disconnect',portal?'Disconnect portal':'Disconnect',id)
     }
     if(action==='people-add' || action==='people-edit') {
-      modal(account?'Edit display name':'Add member',`<p>${account?'This changes the name shown in Constellation.':'Create a local membership for someone you trust. They start without access to your computers.'}</p>
-        ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a computer later in Constellation.</p>'}
+      modal(account?'Edit display name':'Add member',`<p>${account?'This changes the name shown in Constellation.':'Create a local membership for someone you trust. They start without access to your machines.'}</p>
+        ${account?'':'<p class="meta">Next, send them a private invitation. They use their own web sign-in. You can share a machine later in Constellation.</p>'}
         <label for="member-name">Name</label><input id="member-name" maxlength="40" placeholder="Person’s name" value="${esc(account?.name)}">
         <div class="row">${button('people-commit',account?'Save name':'Add member','primary',person)}</div>`)
       $('#member-name').focus()

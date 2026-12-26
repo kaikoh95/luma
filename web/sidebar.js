@@ -25,16 +25,23 @@ export const workspaceRoutes=Object.fromEntries(screens.map(([key,,,alias=key])=
 const portalNames=Object.fromEntries(screens.map(([key,,,alias=key])=>[key,alias]))
 const shortcutPages=['chats','desktops','notes','goals','schedules','workflows','clipboard','universes','pool']
 
-// Keep the profile highlighted on its destinations and Settings subpages.
-export function selectSidebarPage(screen){
-  const target=screen==='activity'||screen==='install'?'settings':screen
+function current(button,on){
+  button.classList.toggle('selected',on)
+  if(on) button.setAttribute('aria-current','page')
+  else button.removeAttribute('aria-current')
+}
+// Keep the profile highlighted on its destinations and Settings subpages. On a machine's page its row is.
+export function selectSidebarPage(screen,machine){
+  let target=screen==='activity'||screen==='install'?'settings':screen
+  for(const row of document.querySelectorAll('.machine-choice')){
+    const on=!!machine && row.dataset.id===machine
+    current(row,on)
+    if(on) target=null
+  }
   document.getElementById('account-button').classList.toggle('selected',['settings','account','usage','advanced'].includes(target))
   for(const button of document.querySelectorAll('aside :is(nav,.machine-links) button,#account-panel>button:is([data-nav],[data-do])')){
     const page=button.dataset.do==='account-page'?'account':button.dataset.do||workspaceRoutes[button.dataset.nav]
-    const current=page===target
-    button.classList.toggle('selected',current)
-    if(current) button.setAttribute('aria-current','page')
-    else button.removeAttribute('aria-current')
+    current(button,page===target)
   }
 }
 

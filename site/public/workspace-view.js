@@ -162,9 +162,10 @@ function go(page,update=true,noteId){
     numbers?.renew()
     displayOverview()
   }
-  selectSidebarPage(nativePages[page])
+  highlight()
   root.dispatchEvent(new CustomEvent('workspacepage',{detail:page}))
 }
+const highlight=()=>selectSidebarPage(nativePages[active],active==='machines'?currentWorkspace().id:null)
 function link(open=true){
   if(open && $('live-assist')?.hasChildNodes()) return go('chat')
   dismiss()
@@ -235,6 +236,7 @@ function resources(state){
     button.onclick=()=>go('machines',true,device.id)
     return button
   }))
+  highlight()
 }
 
 function render(state,{name}={}){
