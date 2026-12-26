@@ -178,6 +178,13 @@ h1 em, #member-title em {color:var(--teal);font-style:normal}
 h2 {font-weight:580;font-size:clamp(32px,3.15vw,44px);letter-spacing:-.061em}
 h2+p {margin-top:10px}
 .heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:25px}
+.features {border-top:1px solid var(--line);padding:clamp(40px,4.6vw,64px) 0}
+.app-shot {margin:28px 0 34px;border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 18px 50px #21463f1a}
+.app-shot img {display:block;width:100%;height:auto}
+:root:not([data-theme=dark]) .dark-shot,:root[data-theme=dark] .light-shot {display:none}
+.features ul {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px clamp(22px,5vw,80px);padding:0;margin:0;list-style:none}
+.features li {display:flex;align-items:flex-start;gap:16px}
+.features li p {font-size:15px}
 .providers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(22px,5vw,80px);align-items:center;padding:clamp(36px,4vw,54px) 0;border-top:1px solid var(--line)}
 .providers p {max-width:440px}
 :is(.providers,.downloads,.phone-guide) .text-link {color:var(--teal)}
@@ -323,6 +330,8 @@ footer .appearance>span {padding-inline-start:3px}
   footer .appearance {margin-top:10px;grid-column:1/-1;justify-self:start;width:min(100%,300px)}
 }
 @media(max-width:560px) {
+  .features ul {grid-template-columns:1fr}
+  .app-shot {max-width:340px;margin-inline:auto}
   footer.wrap {display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px 4px}
   footer.wrap>span,footer.wrap>.footer-links {grid-column:1/-1}
   footer.wrap>a {min-width:max-content}

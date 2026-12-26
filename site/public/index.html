@@ -261,10 +261,42 @@
       </div>
     </section>
 
+    <section class="wrap features" aria-labelledby="features-title">
+      <h2 id="features-title">One place for all your machines</h2>
+      <div class="app-shot">
+        <picture class="light-shot">
+          <source media="(max-width: 560px)" srcset="/app-phone-light.webp" width="780" height="1600">
+          <img src="/app-light.webp" width="1600" height="1085" loading="lazy" decoding="async" alt="A chat in Luma. It has grouped a month of receipts into a table and offers to do the same every month.">
+        </picture>
+        <picture class="dark-shot">
+          <source media="(max-width: 560px)" srcset="/app-phone-dark.webp" width="780" height="1600">
+          <img src="/app-dark.webp" width="1600" height="1085" loading="lazy" decoding="async" alt="A chat in Luma. It has grouped a month of receipts into a table and offers to do the same every month.">
+        </picture>
+      </div>
+      <ul>
+        <li>
+          <span class="platform teal"><svg aria-hidden="true"><use href="#terminal"/></svg></span>
+          <div><strong>Chat with your own AI</strong><p>Ask a question or hand over a task, and pick the machine that runs it.</p></div>
+        </li>
+        <li>
+          <span class="platform amber"><svg aria-hidden="true"><use href="#timer"/></svg></span>
+          <div><strong>Schedule work</strong><p>Run a task daily, weekly or at your own interval.</p></div>
+        </li>
+        <li>
+          <span class="platform violet"><svg aria-hidden="true"><use href="#paper"/></svg></span>
+          <div><strong>Keep work apart</strong><p>Give each purpose its own Universe, with its own notes, goals and workflows.</p></div>
+        </li>
+        <li>
+          <span class="platform blue"><svg aria-hidden="true"><use href="#user"/></svg></span>
+          <div><strong>Invite people by email</strong><p>Choose the machines they can use and whether they can view or edit your work.</p></div>
+        </li>
+      </ul>
+    </section>
+
     <section class="wrap providers" aria-labelledby="providers-title">
       <div>
         <h2 id="providers-title">Bring your own AI</h2>
-        <p>Web chats use the AI you choose on your computer. Luma adds no AI fees. Your provider’s rates and limits still apply.</p>
+        <p>Web chats use the AI you choose on your machine. Luma adds no AI fees. Your provider’s rates and limits still apply.</p>
         <a href="#pricing" class="text-link">How pricing works <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
       <ul>
@@ -330,17 +362,17 @@
 
     <section id="setup" class="wrap setup" aria-labelledby="setup-title">
       <h2 id="setup-title">Set up Luma</h2>
-      <p>You can start with one computer. See <a href="#installation">installation help</a> or <a href="#setup-assistant">get a setup prompt</a> for your AI assistant.</p>
+      <p>You can start with one machine. See <a href="#installation">installation help</a> or <a href="#setup-assistant">get a setup prompt</a> for your AI assistant.</p>
       <ol>
-        <li><h3>Pick a computer</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time.</p></li>
-        <li><h3>Choose your AI</h3><p>Open <strong>Settings → Luma intelligence</strong> and scan your computer. Choose a provider, review its permissions and save.</p></li>
-        <li><h3>Connect your devices</h3><p>Use Luma locally or pair computers on trusted Wi-Fi without an account. To receive actions on your phone, build and sign the <a href="#install-ios">iOS</a> or <a href="#install-android">Android</a> app and pair it. The app checks available actions and on-device AI. For browser access, <a href="#hosting">choose a web portal</a>.</p></li>
+        <li><h3>Pick a machine</h3><p>Install Luma on a Mac, Windows PC or Linux computer. This is your coordinator. Keep it awake with Luma running so scheduled tasks can start on time. On a Mac, turn on <strong>Open Luma at login</strong> under <strong>Machines</strong>.</p></li>
+        <li><h3>Choose your AI</h3><p>Open <strong>Settings → Luma intelligence</strong> and scan your machine. Choose a provider, review its permissions and save.</p></li>
+        <li><h3>Connect your devices</h3><p>Use Luma locally or pair machines on trusted Wi-Fi without an account. To receive actions on your phone, build and sign the <a href="#install-ios">iOS</a> or <a href="#install-android">Android</a> app and pair it. The app checks available actions and on-device AI. For browser access, <a href="#hosting">choose a web portal</a>.</p></li>
       </ol>
     </section>
 
     <section class="wrap hosting" id="hosting" aria-labelledby="hosting-title">
       <h2 id="hosting-title">Who runs your web portal?</h2>
-      <p>Your computer runs the tasks. Only paired accounts and people you authorize get access. Running the portal gives an administrator no automatic control of your devices.</p>
+      <p>Your machine runs the tasks. Only paired accounts and people you authorize get access. Running the portal gives an administrator no automatic control of your devices.</p>
       <div class="portal-options">
         <article aria-labelledby="hosted-title">
           <h3 id="hosted-title"><span class="platform teal"><svg aria-hidden="true"><use href="#cloud"/></svg></span>Hosted portal</h3>
@@ -351,7 +383,7 @@
         <article aria-labelledby="managed-title">
           <h3 id="managed-title"><span class="platform blue"><svg aria-hidden="true"><use href="#terminal"/></svg></span>Self-managed portal</h3>
           <p>Run the portal on your own domain. Set up your own sign-in service, access records and relay. Rebuild Luma for your address and pair your devices there.</p>
-          <p>When configured this way, your portal sends no pairing data, work content or usage tracking to KaiKoh’s hosted Luma service. <a href="#self-hosting">Check the requirements</a>.</p>
+          <p>When configured this way, your portal sends no pairing data, work content or usage tracking to kaikoh.io’s hosted Luma service. <a href="#self-hosting">Check the requirements</a>.</p>
           <a class="text-link" href="https://github.com/kaikoh95/luma/blob/main/docs/self-hosting.md" target="_blank" rel="noopener noreferrer">Self-hosting guide <svg aria-hidden="true"><use href="#external"/></svg></a>
         </article>
       </div>
@@ -378,10 +410,10 @@
         </details>
         <details id="installation">
           <summary>How do I install Luma?</summary>
-          <p>Choose your device on the <a href="/install">Install Luma page</a>. Keep system protections on. If your system blocks the app, stop the installation.</p>
+          <p>Choose your device on the <a href="/install">Install Luma page</a>. Keep system protections on. If your system blocks the app, see the steps for it below.</p>
           <noscript><p id="install-help"><a href="https://github.com/kaikoh95/luma/releases/latest">Download a desktop build from GitHub</a></p></noscript>
           <dl class="systems">
-            <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This development build is self-signed by the maintainer’s Mac and has no Apple notarization. Stop if macOS blocks it.</dd>
+            <dt>Mac</dt><dd><strong>Apple silicon · macOS 14 or later</strong>. Open the DMG, drag Luma to Applications and eject the disk image. Open Luma from Applications and check for its Dock icon. This build is self-signed and has no Apple notarization, so macOS may block it the first time. If you downloaded it from the link above and trust it, open <strong>System Settings → Privacy &amp; Security</strong> and choose <strong>Open Anyway</strong> next to Luma. Stop if macOS says the app is damaged or contains malware.</dd>
             <dt>Windows</dt><dd><strong>Windows x64 · Unsigned development build</strong>. On Windows, extract the entire ZIP under your user profile. Keep the coordinator folder beside Luma.exe. Open Luma.exe. Choose Start coordinator to host a dashboard here, or Connect to coordinator to join an existing one. Stop if Windows blocks this build.</dd>
             <dt>Linux</dt><dd><strong>Linux x64 or arm64 · Kernel 4.18+ · glibc 2.28+ · libatomic</strong>. On Linux, check uname -m. Choose x64 for x86_64 or arm64 for aarch64. Extract the archive under your home directory. Run ./Luma.sh in the extracted folder as a regular user. Keep the terminal open. Automatic browser launch needs xdg-open.</dd>
             <dt>iOS</dt><dd><strong>iOS 17+ · Mac with Xcode 26.1+</strong>. <a href="#install-ios">iOS steps and AI prompt</a></dd>
@@ -504,8 +536,8 @@ Open a chat and show me Call Luma without starting it.</pre>
           </div>
         </details>
         <details>
-          <summary>How do I use another computer’s screen?</summary>
-          <p>Open <strong>Desktops</strong>, find your computer and choose <strong>Connect</strong> or <strong>Request control</strong>. Your own paired devices connect without a request: there is nothing to set up. The computer must allow screen sharing and stay awake and unlocked with an active display. On a supported Mac, you can set up a virtual display in <strong>Advanced → Screen sharing</strong> before disconnecting the monitor.</p>
+          <summary>How do I use another machine’s screen?</summary>
+          <p>Open <strong>Desktops</strong>, find your machine and choose <strong>Connect</strong> or <strong>Request control</strong>. Your own paired devices connect without a request: there is nothing to set up. The computer must allow screen sharing and stay awake and unlocked with an active display. On a supported Mac, you can set up a virtual display in <strong>Advanced → Screen sharing</strong> before disconnecting the monitor.</p>
         </details>
         <details>
           <summary>Which AI model does Luma use?</summary>
@@ -522,11 +554,16 @@ Open a chat and show me Call Luma without starting it.</pre>
         </details>
         <details>
           <summary>Can I use Luma away from home?</summary>
-          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. For a protected link, select your saved key file there the first time. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired computer.</p>
+          <p>Yes. After pairing, sign in to the <a href="/workspace">web workspace</a> with the same account from another browser. For a protected link, select your saved key file there the first time. Keep the coordinator awake and online. Signing in alone gives you no control over an unpaired machine.</p>
         </details>
         <details>
           <summary>Who can control my devices?</summary>
-          <p>Only the owner account can use Agent. Supported actions on your paired devices can run immediately. Other people need a separate invitation and permission for specific actions, which the receiving device reviews. The owner's own pairings have full control of a Mac until the owner stops them. Screen access for everyone else starts off.</p>
+          <p>You have full control of the machines you pair, until you stop it. People you invite can use AI and run everyday actions on the machines you choose for them. They cannot change your settings, providers or keys.</p>
+          <p>AI on a machine runs as your user and can read files there, so choose machines you would trust that person with. Screen access starts off, and someone at the computer still has to allow it. Turn off a person’s access at any time.</p>
+        </details>
+        <details id="invite-people">
+          <summary>How do I invite someone?</summary>
+          <p>Link your main machine to Luma sync, then open <strong>Constellation → People → Invite</strong> in the app or the web workspace. Enter their email address, choose their machines and pick <strong>Off</strong>, <strong>Can view</strong> or <strong>Can edit</strong> for your notes, Universes and workflows. The link works once, for seven days, and only for that address.</p>
         </details>
         <details id="privacy">
           <summary>Where does my chat history live?</summary>

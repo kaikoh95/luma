@@ -127,7 +127,7 @@ Get-FileHash -Algorithm SHA256 .\Luma-Windows-x64.zip
 sha256sum Luma-Linux-x64.tar.gz
 ```
 
-Compare all 64 hexadecimal characters with the entry for your file. **Stop if the checksum is missing or differs, or if your system blocks the app.** The public Mac build is self-signed by the maintainer’s Mac and has no Apple notarization. The Windows build is unsigned. Keep system protections enabled.
+Compare all 64 hexadecimal characters with the entry for your file. **Stop if the checksum is missing or differs.** The public Mac build is self-signed by the maintainer’s Mac and has no Apple notarization, so macOS may block it the first time. With a matching checksum you can open **System Settings → Privacy & Security** and choose **Open Anyway**. Stop if macOS says the app is damaged or contains malware. The Windows build is unsigned. Stop if Windows blocks it. Keep system protections enabled.
 
 ## Start your coordinator
 

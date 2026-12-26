@@ -302,7 +302,7 @@ async function saveFile(document, name, text) {
  */
 export function draw(host, presentation, options = {}) {
   const document = host.ownerDocument
-  const root = element(document, 'section', 'luma-view')
+  const root = element(document, 'section', 'luma-view chat-rich')
   root.setAttribute('role', 'group')
   host.append(root)
   let table = false
