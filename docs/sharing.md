@@ -27,7 +27,7 @@ Select a person under **People** to change any of this, then choose **Save**.
 **AI on a ticked machine runs as your user there and can read files on it.** That covers your projects and documents, SSH keys, browser data, and the history, memory, tools and connected services of your AI programs. On the main computer it also covers Luma’s database and saved keys: they are encrypted, but in the present Mac builds the key is a file beside them that the same user can read. **Off** for your notes hides them from Luma’s pages, search and tools, not from AI on a ticked machine. Leave the main computer unticked for people you would not hand your laptop to.
 
 - **Machines.** They can use AI on a ticked machine and run everyday actions there, such as timers, links and apps.
-- **Can view.** They read your notes, workflows, goals and schedules, and their chats and search can read your Universes. They get no Universe page of yours. Your chats, drafts and clipboard stay yours.
+- **Can view.** They read your notes, workflows, goals and schedules, and their chats and search can read your Universes. **Universes** in their web workspace lists your entries, to read only. Your chats, drafts and clipboard stay yours.
 - **Can edit.** They also change them, under your name. Synced [Universes](universe.md) stay view only. They cannot run or start a workflow. A step they changed asks you before it runs, and a schedule they changed stays paused until you turn it on.
 - **Screen and terminal.** They can ask for a screen on a ticked machine. Somebody at that computer still presses **Allow**. The terminal is available inside an allowed session only. [Screen and terminal permissions](control.md)
 

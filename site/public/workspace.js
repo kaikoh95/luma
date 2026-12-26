@@ -58,7 +58,20 @@ function borrowLevel(){
   return latest?.engine?.role==='member' && own.access?.on!==false && ['view','edit'].includes(own.access?.level)?own.access.level:''
 }
 const ownersScope=()=>JSON.stringify([generation,latest?.self,latest?.account?.id,'owner'])
-const hiddenForMember=page=>MEMBER_HIDDEN.includes(page) && !(page==='workflows' && borrowLevel())
+const hiddenForMember=page=>MEMBER_HIDDEN.includes(page) && !(['workflows','universes'].includes(page) && borrowLevel())
+let drawUniverses,closeUniverses
+function syncOwnerUniverses(page){
+  const wanted=page==='universes' && !!borrowLevel() && !!drawUniverses
+  if(wanted){
+    closeUniverses??=drawUniverses($('universes'),{owner:latest.account.owner||'Owner',
+      send:(entry,input,{signal}={})=>task('engine',{entry,input,of:'owner'},undefined,signal)})
+  }else if(closeUniverses){
+    closeUniverses()
+    closeUniverses=undefined
+    if(page==='universes' && latest?.engine?.role==='member') queueMicrotask(()=>view.go('overview'))
+  }
+  return wanted
+}
 const scopeBar=document.createElement('div')
 scopeBar.className='page people-scope'
 function syncScope(page,panels){
@@ -91,7 +104,8 @@ function syncProduct(page=view.route()){
   const name=portalNames[page]||page
   const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[name]
   const panels=sections(page)
-  const mounts=!!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
+  const ownersOwn=syncOwnerUniverses(page)
+  const mounts=!ownersOwn && !!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
   const level=borrowLevel()
   const theirs=!!level && (page==='workflows' || (ownerShown && SWITCHED.includes(page)))
   if(!level && borrowed){
@@ -109,6 +123,10 @@ function syncProduct(page=view.route()){
   }
   if(mounts) syncScope(page,panels)
   else scopeBar.remove()
+  if(ownersOwn){
+    for(const panel of panels) panel.hidden=false
+    return true
+  }
   if(!mounts) return false
   if(theirs) productHost.dataset.borrowed=level
   else delete productHost.dataset.borrowed
@@ -130,9 +148,10 @@ function syncProduct(page=view.route()){
 async function loadEngine(){
   const version=generation
   try{
-    const [{createShell,pageSeeds},loaded,{pageClock},listed,{universeLabel}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js'),import('./page-entries.js'),import('./universe-label.js')])
+    const [{createShell,pageSeeds},loaded,{pageClock},listed,{universeLabel},{ownerUniverses}]=await Promise.all([import('./engine-shell.js'),import('./workspace-products.js'),import('./engine-client.js'),import('./page-entries.js'),import('./universe-label.js'),import('./owner-universes.js')])
     if(version!==generation) return
     products=loaded
+    drawUniverses=ownerUniverses
     entries=listed
     // The portal knows Clipboard as clips.
     Object.assign(pages,products.productPages(),chatPages())
@@ -236,6 +255,8 @@ function dropEngine(){
   universeShown?.dispose()
   universeShown=undefined
   view.count(undefined)
+  closeUniverses?.()
+  closeUniverses=undefined
   engineShell?.dispose()
   borrowed?.dispose()
   engineShell=engineLoading=enginePage=engineAt=borrowed=makeBorrowed=undefined
