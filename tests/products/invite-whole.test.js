@@ -10,12 +10,14 @@ import {openEngine} from '../../hub/cutover.js'
 import {createProducts} from '../../hub/engine-products.js'
 import {hostSecrets} from '../../hub/host-secrets.js'
 import {createNotesDoors} from '../../hub/notes-door.js'
-import {createPeople} from '../../hub/people.js'
+import {chatsKind} from '../../hub/products-chats.js'
+import {allows, createPeople} from '../../hub/people.js'
 import {MachinePool} from '../../hub/pool.js'
 import {tasks} from '../../site/lib/tasks.js'
 import {fileStorage} from '../../site/lib/workspace-record.js'
 import * as vault from '../../web/workspace-crypto.js'
 import {clock as scripted, random} from '../support/clock.js'
+import {graphWorld, hour, iso} from '../support/graph-world.js'
 import {tempFolder} from '../support/temp.js'
 
 const NOW = 1_800_000_000_000
@@ -109,8 +111,28 @@ function portalIn(t, dir) {
   return {mails, request, session}
 }
 
+// Notes alone, which is what joining needs.
+async function notesEngine(t, dir, hub) {
+  const clock = scripted({at: NOW})
+  const engine = await openEngine({
+    dir,
+    made: {hub},
+    engine: {
+      classes: {notes: 'v1'},
+      account,
+      workspace,
+      program: 'test',
+      ports: {products: createProducts({kinds: []}), clock, random: random('invite-whole')},
+      secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
+      doors: createNotesDoors({now: clock.now})
+    }
+  })
+  assert.equal(engine.fault, null)
+  return engine
+}
+
 // The coordinator over one folder: started again, it reads what it left.
-async function coordinatorIn(t, dir, portal, registration) {
+async function coordinatorIn(t, dir, portal, registration, engineOver = notesEngine) {
   const hub = new Hub(dir, {hostPlatform: 'macos', execute: async () => ({ok: true})})
   hub.data.assistAccounts ??= []
   hub.adapters = {
@@ -131,21 +153,7 @@ async function coordinatorIn(t, dir, portal, registration) {
   const cloud = new CloudTasks(hub, {goals: {}, schedules: {}, assistance}, send)
   const people = createPeople({hub, cloud, assistance, site})
   cloud.people = people
-  const clock = scripted({at: NOW})
-  const engine = await openEngine({
-    dir,
-    made: {hub},
-    engine: {
-      classes: {notes: 'v1'},
-      account,
-      workspace,
-      program: 'test',
-      ports: {products: createProducts({kinds: []}), clock, random: random('invite-whole')},
-      secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      doors: createNotesDoors({now: clock.now})
-    }
-  })
-  assert.equal(engine.fault, null)
+  const engine = await engineOver(t, dir, hub)
   cloud.engine = {door: engine.door, state: () => engine.door.info()}
   let open = true
   const close = async () => {
@@ -176,11 +184,8 @@ function browserOf(portal, headers, coordinator) {
   }
 }
 
-test('a person is invited by email, joins with that address alone and holds what was given', async t => {
-  t.mock.timers.enable({apis: ['Date'], now: NOW})
-  const dir = tempFolder(t)
-  const portal = portalIn(t, tempFolder(t))
-
+// The owner's computer signs in to the portal, and the coordinator starts with what that gave.
+async function signedIn(t, dir, portal, engineOver) {
   // The owner's computer signs in to the portal.
   const owner = await portal.session(1),
     verifier = 'v'.repeat(43)
@@ -188,13 +193,27 @@ test('a person is invited by email, joins with that address alone and holds what
   await portal.request({op: 'startDevice', challenge, label: 'macos'})
   await portal.request({op: 'claimDevice', challenge}, owner)
   const {body: signed} = await portal.request({op: 'finishDevice', verifier})
-  let coordinator = await coordinatorIn(t, dir, portal, {
-    key: signed.key,
-    proof: signed.proof,
-    email: 'person-1@example.com',
-    machineId: 'a'.repeat(32),
-    expires: 253_402_214_400_000
-  })
+  return coordinatorIn(
+    t,
+    dir,
+    portal,
+    {
+      key: signed.key,
+      proof: signed.proof,
+      email: 'person-1@example.com',
+      machineId: 'a'.repeat(32),
+      expires: 253_402_214_400_000
+    },
+    engineOver
+  )
+}
+
+test('a person is invited by email, joins with that address alone and holds what was given', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOW})
+  const dir = tempFolder(t)
+  const portal = portalIn(t, tempFolder(t))
+
+  let coordinator = await signedIn(t, dir, portal)
   // A second computer of the owner's, which is not ticked.
   coordinator.hub.data.devices.push({
     id: 'other_mac',
@@ -290,4 +309,132 @@ test('a person is invited by email, joins with that address alone and holds what
   // On again, the same link of the browser works: no new invitation.
   await coordinator.people.handle({op: 'access', id, on: true})
   assert.equal((await ask('state', {})).account.id, id)
+})
+
+test('with edit a person changes workflows, schedules, goals and notes and starts none; with view only reads', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: NOW})
+  kept.clear()
+  const dir = tempFolder(t)
+  const portal = portalIn(t, tempFolder(t))
+  let world = null
+  const coordinator = await signedIn(t, dir, portal, async (t, dir, hub) => {
+    // A goal is made with a chat of its own.
+    world = await graphWorld(t, {dir, hub, at: NOW, kinds: clock => [chatsKind({clock, history: {}})]})
+    return {door: world.door, close: world.close}
+  })
+  await coordinator.people.handle({
+    op: 'invite',
+    email: 'person-2@example.com',
+    machines: ['mac'],
+    level: 'edit',
+    screen: false
+  })
+  page.hash = new URL(/https:\S+#join=\S+/.exec(portal.mails[0].text)[0]).hash
+  const theirs = await portal.session(2)
+  const send = browserOf(portal, theirs, () => coordinator)
+  const {pool, state} = await pools.linkPool(
+    await pools.accountKey('A'.repeat(43)),
+    await pools.pairingCode(pools.takeComputerRequest().join),
+    send,
+    {privateLink: false, name: 'Browser', id: 'b'.repeat(43)}
+  )
+  const borrow = async (entry, input) => {
+    const {data} = await pools.exchange(pool, 'engine', {entry, input, of: 'owner'}, undefined, send)
+    return data.value ?? data.result
+  }
+  // As workflow-page.js and plan-page.js send a start.
+  let made = 0
+  const key = () => '5a000000-0000-4000-8000-' + String(++made).padStart(12, '0')
+  const workflow = (input, more) => borrow('start', {action: 'workflows.save', input, key: key(), ...more})
+  const plan = (action, input, base) =>
+    borrow('start', {action, input, key: key(), wait: 20, review: false, ...(base != null && {base})})
+
+  const prompt = 'Read the list and say what is missing.'
+  const own = await world.start('workflows.save', {name: 'Shopping', prompt}, {base: null})
+  assert.equal(own.problem ?? null, null)
+  const appKeys = await vault.deviceKeys()
+  const inApp = async (entry, input) => (await world.door.handle({surface: 'app', body: {entry, input}})).value
+  await inApp('notes.enrol', {device: 'app-1', publicKey: appKeys.publicKey})
+  const note = {operation: 'op_1', kind: 'note', id: 'note_1', base: null, on: null, line: 'first'}
+  const written = {op: 'create', fields: {text: 'Buy bread'}}
+  assert.equal((await inApp('notes.submit', {device: 'app-1', edit: {...note, change: written}, parts: null})).ok, true)
+
+  const workflows = async () => (await borrow('workflows.list', {limit: 50})).items
+  const schedules = async () => (await borrow('workflows.schedules', {limit: 50, kept: true})).items
+  const goals = async () => (await borrow('workflows.goals', {limit: 50, kept: true})).items
+  const done = async answer => {
+    const {state, problem} = await answer
+    assert.deepEqual({state, problem}, {state: 'done', problem: null})
+  }
+
+  const [item] = await workflows()
+  const read = () => borrow('workflows.read', {automation: item.id})
+  const {row} = await read()
+  const saving = {automation: item.id, name: 'Shopping', prompt: prompt + ' Be short.'}
+  await done(workflow(saving, {base: row.revision}))
+  assert.equal((await read()).row.body.nodes[0].instructions, saving.prompt)
+  assert.equal(world.host.view.row('automations', item.id).stepMarks.step.writer, 'unproven')
+
+  const firstAt = iso(NOW + hour)
+  const scheduled = {
+    name: 'Plants',
+    timing: {cadence: 'once', firstAt, timeZone: 'UTC'},
+    template: {action: 'luma.ask', input: {text: 'Water the plants', references: [], machine: world.host.machine}},
+    missed: 'latest'
+  }
+  await done(plan('schedules.change', {op: 'create', ...scheduled}))
+  let [schedule] = await schedules()
+  await done(
+    plan('schedules.change', {schedule: schedule.id, op: 'edit', ...scheduled, name: 'Ferns'}, schedule.revision)
+  )
+  const goal = {brief: 'Tidy the list', evidence: '', budget: {}, automation: '', machine: world.host.machine}
+  await done(plan('goals.change', {op: 'create', ...goal}))
+  let [aim] = await goals()
+  await done(plan('goals.change', {goal: aim.id, op: 'edit', ...goal, brief: 'Sort the list'}, aim.revision))
+  await world.advance(2 * hour)
+  ;[schedule] = await schedules()
+  assert.deepEqual(
+    [schedule.title, schedule.body.status, schedule.body.consent, schedule.marks.history],
+    ['Ferns', 'paused', null, []]
+  )
+  ;[aim] = await goals()
+  assert.deepEqual([aim.title, aim.body.status], ['Sort the list', 'planned'])
+
+  await borrow('notes.enrol', {device: state.self, publicKey: (await vault.deviceKeys()).publicKey})
+  const rewrite = (operation, base, before, text) =>
+    borrow('notes.submit', {
+      device: state.self,
+      edit: {...note, operation, base, on: {text: before}, change: {op: 'edit', fields: {text}}},
+      parts: null
+    })
+  const lines = async () => (await inApp('notes.heads', {device: 'app-1'})).items.map(one => one.line)
+  assert.equal((await rewrite('op_2', 1, 'Buy bread', 'Buy oat bread')).ok, true)
+  assert.deepEqual(await lines(), ['Buy oat bread'])
+
+  // What runs something stays the owner's, at either level.
+  const refused = {status: 403, code: 'not_owner'}
+  await assert.rejects(plan('workflows.activate', {schedule: schedule.id, on: true}, schedule.revision), refused)
+  const {id} = coordinator.hub.data.accounts.find(one => one.email === 'person-2@example.com')
+  // The machine picker of the two forms. This world has no door for it, so the table answers here.
+  assert.equal(allows(coordinator.hub, id, 'providers.list', {}), true)
+
+  await coordinator.people.handle({op: 'access', id, level: 'view'})
+  for (const call of [
+    () => workflow(saving, {base: row.revision + 1}),
+    () => workflow({automation: item.id, remove: true}, {base: row.revision + 1}),
+    () => plan('schedules.change', {op: 'create', ...scheduled}),
+    () => plan('schedules.change', {schedule: schedule.id, op: 'edit', ...scheduled}, schedule.revision),
+    () => plan('schedules.change', {schedule: schedule.id, op: 'remove'}, schedule.revision),
+    () => plan('goals.change', {op: 'create', ...goal}),
+    () => plan('goals.change', {goal: aim.id, op: 'edit', ...goal}, aim.revision),
+    () => plan('goals.change', {goal: aim.id, op: 'stop'}, aim.revision),
+    () => rewrite('op_3', 2, 'Buy oat bread', 'Buy rye bread')
+  ])
+    await assert.rejects(call(), refused)
+  assert.equal((await read()).row.revision, row.revision + 1)
+  assert.deepEqual([(await workflows()).length, (await schedules()).length, (await goals()).length], [1, 1, 1])
+  assert.deepEqual(
+    (await borrow('notes.heads', {device: state.self})).items.map(one => one.line),
+    ['Buy oat bread']
+  )
 })

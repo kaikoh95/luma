@@ -17,6 +17,7 @@ test('the owner’s things open level by level, by a closed table', () => {
     ['workflows.run', {}],
     ['knowledge.list', {}],
     ['knowledge.map', {}],
+    ['providers.list', {}],
     ['start', start('universe.read')],
     ['notes.submit', {edit: {change: {op: 'edit'}}}],
     // As the pages send it.
@@ -26,7 +27,6 @@ test('the owner’s things open level by level, by a closed table', () => {
     ['chats.list', {}],
     ['clipboard.page', {}],
     ['storage.list', {}],
-    ['providers.list', {}],
     ['providers.choose', {}],
     ['notes.speech', {}],
     ['workflows.recordings', {}],
@@ -46,8 +46,8 @@ test('the owner’s things open level by level, by a closed table', () => {
   }
   const only = count => tried.map((_, index) => index < count)
   assert.deepEqual(opens('off'), only(0))
-  assert.deepEqual(opens('view'), only(5))
-  assert.deepEqual(opens('edit'), only(8))
+  assert.deepEqual(opens('view'), only(6))
+  assert.deepEqual(opens('edit'), only(9))
   assert.equal(allows(hubOf({on: false, level: 'edit'}), 'sam', 'notes.open', {}), false)
   assert.equal(allows(hubOf({on: true, level: 'edit'}), 'someone', 'notes.open', {}), false)
   assert.equal(allows(hubOf(undefined), 'sam', 'notes.open', {}), false)

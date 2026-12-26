@@ -25,7 +25,9 @@ const READS = new Set(
   [
     ['notes', 'enrol feed acknowledge heads open file manifest'],
     ['workflows', 'list read run schedules goals slots'],
-    ['knowledge', 'list map']
+    ['knowledge', 'list map'],
+    // The machine picker of a schedule or a goal. A member is answered with the ticked machines alone.
+    ['providers', 'list']
   ].flatMap(([area, names]) => names.split(' ').map(name => area + '.' + name))
 )
 const READ_STARTS = new Set(['universe.search', 'universe.read'])

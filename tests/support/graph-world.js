@@ -44,13 +44,26 @@ export const iso = ms => Temporal.Instant.fromEpochMilliseconds(ms).toString({sm
 /** @param {import('node:test').TestContext} t */
 export async function graphWorld(
   t,
-  {dir = tempFolder(t), at = 1_796_083_200_000, lines = [], drawn = null, attach = true, hub = fakeHub(dir)} = {}
+  {
+    dir = tempFolder(t),
+    at = 1_796_083_200_000,
+    lines = [],
+    drawn = null,
+    attach = true,
+    hub = fakeHub(dir),
+    kinds = () => []
+  } = {}
 ) {
   const clock = scripted({at})
   const registry = engineParts.registry([...engineParts.toolRows, ...engineParts.todayRows])
   const offered = registry.actions.filter(row => row.exposure.models !== 'none').map(row => row.id)
   const products = createProducts({
-    kinds: [notesKind({clock, diagram: noteDiagram}), diagramKind({clock}), automationsKind({clock, offered, drawn})]
+    kinds: [
+      notesKind({clock, diagram: noteDiagram}),
+      diagramKind({clock}),
+      automationsKind({clock, offered, drawn}),
+      ...kinds(clock)
+    ]
   })
   const models = modelPort(lines, {clock})
   // The machines are made when the host knows its own ID, and the catalogue asks them from then on.
