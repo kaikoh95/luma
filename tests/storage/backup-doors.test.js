@@ -80,7 +80,6 @@ async function call(host, {doors}, name, input = {}, via = 'app') {
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     handle: null,
     capability: null,

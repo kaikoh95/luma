@@ -10,6 +10,7 @@ import {baseId} from './coordinator.js'
 import {linkedWork, Problem} from './core.js'
 import {codes, fromConnection, personTitle} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {of as personOf} from './people.js'
 
 const valid = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const archiveId = id => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)
@@ -76,6 +77,7 @@ function offline() {
     clear: refused,
     forget: refused,
     forgetMember: refused,
+    stopMember: refused,
     localChats: () => null,
     gone: () => false
   })
@@ -139,7 +141,6 @@ export function chatToday({host}) {
               : platform === 'web'
                 ? 'browser'
                 : 'desktop',
-      shares: 0,
       label: null,
       handle: via === 'portal' ? self : null,
       capability: null,
@@ -522,6 +523,11 @@ export function chatToday({host}) {
       throw new Problem(400, said.request)
     hub.maintain()
     const who = caller(hub, self)
+    if (who.account !== account) {
+      const held = personOf(hub, who.account)
+      if (!held.legacy && !held.machines.size)
+        throw new Problem(409, 'No machine is shared with you, so there is no AI to answer.')
+    }
     const answered = turn => {
       const {session, result} = statusOf(who, turn, true)
       return result ? {...result, session} : {session, background: true}
@@ -598,8 +604,10 @@ export function chatToday({host}) {
       text,
       references: inputReferences(view, written.value.references),
       chat: chatId,
-      // A member's turn names no machine: the gate refuses one, the member's own phone too.
-      ...(target === baseId || who.account !== account ? {} : {machine: target}),
+      // A member's turn names only a machine that is ticked for them, never their own phone.
+      ...(target === baseId || (who.account !== account && !personOf(hub, who.account).machines.has(target))
+        ? {}
+        : {machine: target}),
       answer_only: false,
       local_only: false
     }
@@ -792,6 +800,16 @@ export function chatToday({host}) {
     }
   }
 
+  // What a member has under way is stopped, and their chats are kept.
+  /** @param {any} hub @param {string} member */
+  async function stopMember(hub, member) {
+    const theirs = caller(hub, baseId, member)
+    for (const id of chatIds()) {
+      if ((view.row('chats', id)?.account ?? view.run(view.chat(id)?.runs[0])?.account) !== member) continue
+      for (const run of (view.chat(id)?.runs ?? []).map(run => view.run(run))) await stop(theirs, run)
+    }
+  }
+
   // The chats with a turn that the app's dashboard asked for and no goal, schedule, workflow or parent behind it.
   function localChats() {
     try {
@@ -822,5 +840,18 @@ export function chatToday({host}) {
     }
   }
 
-  return Object.freeze({handles, ask, handle, list, watch, clear, forget, forgetMember, localChats, gone, phoneTurn})
+  return Object.freeze({
+    handles,
+    ask,
+    handle,
+    list,
+    watch,
+    clear,
+    forget,
+    forgetMember,
+    stopMember,
+    localChats,
+    gone,
+    phoneTurn
+  })
 }

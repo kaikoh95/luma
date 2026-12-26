@@ -18,16 +18,18 @@ test('every door entry outside the closed list is refused to a member with not_o
     lane: () => null,
     run: async ({requester}) => ({name, account: requester.account})
   })
-  const shares = [{deviceId: machine, accountId: MEMBER, capabilities: ['timer']}]
+  // The hub names this computer 'mac' in a share, and the gate knows it by the engine's own ID.
+  const shares = [{deviceId: 'mac', accountId: MEMBER, capabilities: ['timer']}]
+  const accounts = /** @type {any[]} */ ([])
   const opened = await openEngine({
     dir,
-    made: {hub: {data: {devices: [], shares}}},
+    made: {hub: {data: {accounts, devices: [], shares}}},
     engine: {
       classes: {},
       account,
       workspace: 'ws_1',
       program: 'test',
-      doors: {'chats.list': says('list'), 'made.up': says('new')},
+      doors: {'chats.list': says('list'), 'made.up': says('new'), 'notes.heads': says('heads')},
       ports: {products: {}, clock: clock({at: 1_800_000_000_000}), random: random('members')},
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)})
     }
@@ -41,6 +43,21 @@ test('every door entry outside the closed list is refused to a member with not_o
   const member = as({id: WEB, account: MEMBER}),
     owner = as({id: 'web_owner'})
 
+  // With of:'owner' a member who was given the owner's notes runs on the owner's channel, in a notebook of their own.
+  const record = /** @type {any} */ ({id: MEMBER, role: 'member'})
+  const borrows = () => member('notes.heads', {}, {of: 'owner'})
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  accounts.push(record)
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  record.access = {on: true, level: 'view'}
+  assert.deepEqual((await borrows()).value.account, {id: account, standing: 'owner'})
+  await assert.rejects(owner('notes.heads', {}, {of: 'owner'}), {code: 'not_owner'})
+  await assert.rejects(member('chats.list', {}, {of: 'owner'}), {code: 'not_owner'})
+  await assert.rejects(member('notes.heads', {}, {of: 'kim'}), {code: 'invalid_input'})
+  record.access.level = 'off'
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  delete record.access
+
   // The door names the member from its pairing, and an entry of the list runs under that account.
   assert.deepEqual((await member('chats.list')).value.account, {id: MEMBER, standing: 'member'})
   assert.equal((await owner('made.up')).value.account.standing, 'owner')
@@ -49,7 +66,7 @@ test('every door entry outside the closed list is refused to a member with not_o
   const no = {code: 'not_owner', status: 403}
   await assert.rejects(member('made.up'), no)
   await assert.rejects(member('reconcile', {operation: 'op_1'}), no)
-  await assert.rejects(member('start', {action: 'tasks.run', input: {}}), no)
+  await assert.rejects(member('start', {action: 'files.write', input: {}}), no)
   await assert.rejects(member('start', {action: 'universe.read', input: {}}), no)
   // A body that names an account, a machine or a surface is refused.
   for (const name of ['account', 'machine', 'surface'])
@@ -64,7 +81,7 @@ test('every door entry outside the closed list is refused to a member with not_o
       account: {id: MEMBER, standing: 'member'},
       origin: 'none'
     })
-  assert.deepEqual([...rights().devices.get(machine)], ['devices.run.timer'])
+  assert.deepEqual([...rights().devices.get(opened.host.machine)], ['devices.run.timer'])
   shares.length = 0
   assert.equal(rights().devices.size, 0)
 })
@@ -79,7 +96,7 @@ async function memberWorld() {
   })
   const member = w.access.stamp(w.view, via).requester
   w.grants = []
-  w.access.people(of => (of === MEMBER ? w.grants : []))
+  w.access.people(of => (of === MEMBER ? {on: true, level: 'off', legacy: true, grants: w.grants, hosts: []} : null))
   const check = over => w.check(w.call({requester: member, channel: via, ...over}))
   return {w, member, check}
 }
@@ -110,18 +127,20 @@ test('a People grant allows exactly its actions on its device, and a revoked one
 
   w.grants = []
   assert.equal((await check(timer(machine))).code, 'scope_needed')
-  // Nothing of the owner: no machine run, no Universe, no setting, and nothing below a run of the member.
+  // Nothing of the owner: with no machine ticked no machine run, and never a Universe or a setting.
   const rights = w.access.rights(w.view, member)
   for (const action of ['tasks.run', 'universe.read', 'files.write', 'web.read'])
     assert.equal(rights.actions.has(action), false)
-  assert.equal(w.access.rights(w.view, {...member, kind: 'run', id: 'run_1'}).scopes.size, 0)
+  // A run of the member has exactly what the member has.
+  assert.deepEqual(w.access.rights(w.view, {...member, kind: 'run', id: 'run_1'}), rights)
   assert.equal(w.access.may(member, 'answer'), true)
   assert.equal(w.access.may(member, 'configure'), false)
 })
 
-test("a member's turn goes to a local model and never to a connected one, a program or a paired computer", async () => {
+test("a member's AI is what runs on a ticked machine, and no other", async () => {
   const {w, member} = await memberWorld()
-  // The route of a turn is chosen with the rights that the gate answered for its requester.
+  const held = {on: true, level: 'off', legacy: false, grants: [], hosts: [other]}
+  w.access.people(of => (of === MEMBER ? held : null))
   const goes = (catalogue, requester = member) => {
     const chosen = w.routing.choose({
       purpose: 'reasoning-only',
@@ -133,10 +152,23 @@ test("a member's turn goes to a local model and never to a connected one, a prog
     })
     return chosen.ok ? chosen.route.id : chosen.reason
   }
+  for (const type of ['local', 'cli', 'api']) assert.equal(goes([route({type, host: other})]), 'route_1')
+  assert.equal(goes([route({type: 'local'})]), 'member')
+  assert.equal(w.access.rights(w.view, member).actions.has('tasks.run'), true)
+
+  // Unticked at once, and the owner goes on using the machine.
+  held.hosts = []
+  assert.equal(goes([route({type: 'cli', host: other})]), 'member')
+  assert.equal(w.access.rights(w.view, member).actions.has('tasks.run'), false)
+  assert.equal(goes([route({type: 'cli', host: other})], w.owner), 'route_1')
+
+  // A member from before invitations keeps a local model of this computer alone.
+  held.legacy = true
   assert.equal(goes([route({type: 'local'})]), 'route_1')
   assert.equal(goes([route({type: 'cli'})]), 'member')
   assert.equal(goes([route({type: 'local', host: other})]), 'member')
-  assert.equal(goes([route({type: 'api'})]), 'member')
-  // The owner's own turn is as before.
-  assert.equal(goes([route({type: 'cli'})], w.owner), 'route_1')
+
+  held.on = false
+  assert.equal(goes([route({type: 'local'})]), 'member')
+  assert.equal(w.access.rights(w.view, member).scopes.size, 0)
 })

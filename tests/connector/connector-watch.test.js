@@ -188,7 +188,6 @@ async function task(host) {
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: 'claude',
     handle: null,
     capability: null,
@@ -216,7 +215,7 @@ const resume = host =>
     requester: 'host',
     change: {op: 'resume', id: 'conn_1', record: null, by: 'owner', confirmed: {owner: true}}
   })
-const device = (id, more = {}) => ({id, accountId: account, platform: 'mac', native: true, shares: 0, ...more})
+const device = (id, more = {}) => ({id, accountId: account, platform: 'mac', native: true, ...more})
 const live = host =>
   host.view
     .connections()
@@ -234,7 +233,7 @@ test('a device that is removed, or that gets any share row, loses its connection
   await w.watch.watch()
   assert.deepEqual(live(host), ['conn_0', 'conn_1', 'conn_2', 'conn_3', 'conn_4'])
 
-  devices = [device('dev_2', {shares: 1}), device('dev_3', {native: false}), device('dev_4', {accountId: 'another'})]
+  devices = [device('dev_3', {native: false}), device('dev_4', {accountId: 'another'})]
   await w.watch.watch()
   // The connection of the coordinator's own door has no device to lose.
   assert.deepEqual(live(host), ['conn_0'])

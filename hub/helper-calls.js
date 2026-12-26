@@ -52,8 +52,7 @@ function choose(at, {host, account, purpose, input, bytes}) {
   return host.parts.routes.choose({
     purpose: PURPOSE,
     ...(input.route ? {explicit: {...input.route, mode: null}} : saved),
-    // A member's call goes to a local model of this computer alone.
-    rights: {providers: 'all', ...(owner ? {} : {models: {host: host.machine}})},
+    rights: {providers: 'all', ...(owner ? {} : {models: host.parts.access.models(account)})},
     dataClass: local ? 'local-only' : 'usual',
     size: {bytes, images: 0, audio: 0},
     budget: {money: null},

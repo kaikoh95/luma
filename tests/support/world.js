@@ -541,7 +541,7 @@ export async function createWorld({
     }
   })
   const owner = stamped({via: 'app', ...person, proof: 'os-prompt'})
-  const agent = stamped({via: 'local', ...person, label: 'agent', deviceClass: 'hub', shares: 0, insideRun: false})
+  const agent = stamped({via: 'local', ...person, label: 'agent', deviceClass: 'hub', insideRun: false})
 
   const settle = async () => {
     for (let i = 0; i < 40; i++) await clock.advance(0)

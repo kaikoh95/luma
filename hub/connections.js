@@ -34,7 +34,6 @@ const CHANNEL = new Set([
   'workspace',
   'machine',
   'deviceClass',
-  'shares',
   'label',
   'handle',
   'capability',
@@ -211,16 +210,18 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     revision: registry.revision
   })
 
-  // The People grants of an account, as the hub holds them at this moment: [{device, actions:[actionId]}]. The door
-  // hands the source in (hub/cutover.js). Without one a member holds no device.
-  let grants = () => []
+  // What the hub holds of an account at this moment: {on, level, legacy, owner, grants: [{device, actions}], hosts}
+  // (hub/people.js). The door hands the source in (hub/cutover.js). Without one a member holds no device.
+  let grants = () => null
   const people = source => {
     grants = source
   }
 
-  // A member's turn may go only to a local model on this machine.
   const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
+    const held = grants(account)
+    rights.models = {hosts: new Set(), local: null}
+    if (held && !held.on) return rights
     for (const [scope, actions] of Object.entries(MEMBER)) {
       rights.scopes.add(scope)
       rights.targets.set(scope, 'all')
@@ -228,16 +229,45 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     }
     rights.scopes.add(LENT)
     rights.devices = new Map()
-    for (const {device, actions} of grants(account)) {
-      const held = actions.filter(action => registry.action(action)?.scope === LENT)
-      if (!held.length) continue
-      rights.devices.set(device, new Set(held))
-      for (const action of held) rights.actions.add(action)
+    for (const {device, actions} of held?.grants ?? []) {
+      const lent = actions.filter(action => registry.action(action)?.scope === LENT)
+      if (!lent.length) continue
+      rights.devices.set(device, new Set(lent))
+      for (const action of lent) rights.actions.add(action)
     }
     rights.targets.set(LENT, new Set(rights.devices.keys()))
-    rights.models = {host: machineId}
+    // A member from before invitations keeps a local model of this computer. A tick gives every AI of that machine.
+    const hosts = new Set(held?.hosts ?? [])
+    rights.models = {hosts, local: !held || held.legacy ? machineId : null}
+    const run = hosts.size ? registry.action('tasks.run') : null
+    if (run) {
+      rights.scopes.add(run.scope)
+      rights.actions.add(run.id)
+      rights.targets.set(run.scope, new Set(hosts))
+      // A chat and a task may name a ticked machine, and no other.
+      for (const host of hosts) {
+        const lent = rights.devices.get(host) ?? new Set()
+        rights.devices.set(host, lent.add(run.id).add('luma.ask'))
+      }
+    }
+    // The owner's notes, Universes and workflows, for the tools of a turn. Changing them goes through the door alone.
+    if (held?.level === 'view' || held?.level === 'edit') {
+      rights.shared = held.owner
+      for (const id of ['universe.search', 'universe.read', 'goals.list', 'schedules.list']) {
+        const row = registry.action(id)
+        if (!row) continue
+        rights.scopes.add(row.scope)
+        rights.actions.add(id)
+        rights.targets.set(row.scope, 'all')
+      }
+      rights.universes = 'all'
+      rights.automations = 'all'
+    }
     return rights
   }
+
+  /** Which AI a member's calls may reach. */
+  const models = account => memberRights(null, account).models ?? {hosts: new Set(), local: null}
 
   // A door finds by its own key: local the label, paired the device and label, hosted the handle.
   function find(view, channel) {
@@ -318,10 +348,8 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     }
     const {standing} = from.account
     if (standing === 'owner') return ownerRights()
-    // A run of a member hands its rights to nothing below it.
-    return standing === 'member' && from.kind !== 'run'
-      ? memberRights(view, from.account.id)
-      : nothing(registry.revision)
+    // A member's run has exactly what the member has.
+    return standing === 'member' ? memberRights(view, from.account.id) : nothing(registry.revision)
   }
 
   // The machine's union: every active connection of one OS user on one machine. A hosted one has no machine.
@@ -618,6 +646,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     wider,
     standing,
     always,
-    people
+    people,
+    models
   })
 }

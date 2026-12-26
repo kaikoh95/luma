@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto'
 import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
+import {allows as peopleAllow, borrowed, rights as peopleRights} from './people.js'
 
 export const classes = Object.freeze([
   'references',
@@ -51,7 +52,7 @@ const refused = (code, status) => Object.assign(Error(code), {code, status})
 
 // A name that is not listed, a new one too, is not the member's. A device action is judged at the gate.
 const memberEntries = ['describe', 'inspect', 'start', 'steer', 'continue', 'stop', 'pause', 'withdraw', 'answer']
-const memberStarts = ['luma.ask', 'notes.save', 'notes.draft.new', 'notes.draft.change']
+const memberStarts = ['luma.ask', 'tasks.run', 'notes.save', 'notes.draft.new', 'notes.draft.change']
 const memberDoors = [
   'chats.list',
   'chats.page',
@@ -86,6 +87,10 @@ const memberDoors = [
   'workflows.recordings',
   'workflows.schedules',
   'clipboard.page',
+  // Cut to the machines that are ticked for them; a choice is for an own chat (hub/provider-doors.js).
+  'providers.list',
+  'providers.models',
+  'providers.choose',
   'providers.usage',
   'providers.sessions',
   'providers.session'
@@ -224,7 +229,6 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       workspace,
       machine: app ? host.machine : 'none',
       deviceClass: app ? 'hub' : 'web',
-      shares: 0,
       label: null,
       handle: app ? null : peer.id,
       capability: null,
@@ -245,14 +249,13 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       name: device.name,
       accountId: device.accountId === 'owner' ? account : device.accountId,
       platform: device.platform,
-      native: desktops.includes(device.platform),
-      shares: (data.shares ?? []).filter(share => share.deviceId === device.id).length
+      native: desktops.includes(device.platform)
     }))
   }
-  // The machines that are linked here and may take work: native, the owner's and without a share row.
+  // The machines that are linked here and may take work: native and the owner's. One that is ticked for a person stays.
   const linked = () =>
     devices()
-      .filter(device => device.native && device.accountId === account && device.shares === 0)
+      .filter(device => device.native && device.accountId === account)
       .map(device => device.id)
   const link = made?.link ?? null
 
@@ -415,11 +418,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       }
     })
     // Read anew at each call.
-    host.parts.access.people(member =>
-      (made?.hub?.data?.shares ?? [])
-        .filter(share => share.accountId === member)
-        .map(share => ({device: share.deviceId, actions: share.capabilities.map(name => 'devices.run.' + name)}))
-    )
+    host.parts.access.people(member => (made?.hub?.data ? peopleRights(made.hub, member, host.machine, account) : null))
     // A door for agents that cannot open leaves the rest as it is.
     if (door)
       try {
@@ -541,7 +540,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const parsed = body => {
     if (
       !isObject(body) ||
-      Object.keys(body).length !== 2 ||
+      Object.keys(body).length !== (Object.hasOwn(body, 'of') ? 3 : 2) ||
+      (Object.hasOwn(body, 'of') && body.of !== 'owner') ||
       !Object.hasOwn(body, 'entry') ||
       !Object.hasOwn(body, 'input') ||
       // Without the files that name the entries, any name is answered as offline.
@@ -553,10 +553,16 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
 
   const door = Object.freeze({
     async handle({surface, peer = null, body, signal}) {
-      const {entry, input} = parsed(body)
-      if (peer?.account !== undefined && !memberMay({entry, input})) throw refused('not_owner', 403)
+      const {entry, input, of} = parsed(body)
+      const borrows = of !== undefined
+      // The owner's things are a list of their own, for a member who was given them (hub/people.js).
+      if (borrows) {
+        if (surface !== 'portal' || !peer?.account || !made?.hub || !peopleAllow(made.hub, peer.account, entry, input))
+          throw refused('not_owner', 403)
+      } else if (peer?.account !== undefined && !memberMay({entry, input})) throw refused('not_owner', 403)
       if (!host) return {result: offline()}
-      const channel = channelOf(host, surface, peer)
+      // A notebook of its own, so that the two of one browser never share a copy.
+      const channel = channelOf(host, surface, borrows ? {id: peer.id + ':owner'} : peer)
       const own = !entries.includes(entry)
       const who = host.stamp(channel)
       if (!who.ok) {
@@ -565,7 +571,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       }
       const {requester} = who
       const ends = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
-      if (!own) return {result: await host.contract[entry]({channel, requester, input, signal: ends})}
+      const told = value => (borrows ? borrowed(value) : value)
+      if (!own) return {result: told(await host.contract[entry]({channel, requester, input, signal: ends}))}
       const ran = await doors[entry].run({
         view: host.view,
         host,
@@ -576,7 +583,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         signal: ends
       })
       const {through} = doors[entry]
-      return {value: Object.hasOwn(takes, through) ? await append(through, channel, requester, ran) : ran}
+      return {value: told(Object.hasOwn(takes, through) ? await append(through, channel, requester, ran) : ran)}
     },
     // They decide the relay's handling and nothing about rights. hub/cloud.js puts its self+':' before a lane.
     traits(body) {

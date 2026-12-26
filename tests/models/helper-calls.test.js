@@ -22,7 +22,14 @@ async function world(routes = [api]) {
     machine,
     epoch: () => w.epoch,
     inside: {account, workspace},
-    parts: {routes: w.routing, limits: w.limits, activity: w.activity, journal: w.journal}
+    parts: {
+      routes: w.routing,
+      limits: w.limits,
+      activity: w.activity,
+      journal: w.journal,
+      // A member with no machine ticked, from before invitations.
+      access: {models: () => ({hosts: new Set(), local: machine})}
+    }
   }
   // Today's hub, as far as a plan asks it.
   w.hub = {

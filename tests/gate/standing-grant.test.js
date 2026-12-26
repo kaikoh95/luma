@@ -592,8 +592,8 @@ async function realNotes(t) {
   const {host, constellation, clock} = n
   const person = {account: {id: account, standing: 'owner'}, constellation, workspace, machine: host.machine}
   const plain = {handle: null, capability: null, peer: null, proof: null}
-  const owner = {via: 'app', ...person, ...plain, deviceClass: 'hub', shares: 0, label: null, insideRun: null}
-  const door = {via: 'local', ...person, ...plain, deviceClass: 'hub', shares: 0, label: 'mine', insideRun: false}
+  const owner = {via: 'app', ...person, ...plain, deviceClass: 'hub', label: null, insideRun: null}
+  const door = {via: 'local', ...person, ...plain, deviceClass: 'hub', label: 'mine', insideRun: false}
   const registry = host.parts.registry
   const scopes = ['notes:read', 'notes:draft', 'notes:write'].map(scope => ({
     scope,

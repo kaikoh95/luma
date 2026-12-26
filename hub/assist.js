@@ -3,9 +3,9 @@ import {DirectLine} from './screen-direct.js'
 import {dropTerminals} from './workspace-terminal.js'
 import {screenIssue,inputOps,refusals} from './screen-interruption.js'
 import {directOwner} from './paired-terminal.js'
-import {inventoryOwner} from './session-inventory.js'
 import {terminalOp,terminalRef,terminalState,terminalInput,terminalResult} from './terminal.js'
 import {baseId} from './coordinator.js'
+import {screenOn,terminalMay} from './people.js'
 import {randomUUID,createHash} from 'node:crypto'
 import {LinkedScreen,ScreenRelay} from './screen-link.js'
 import {DesktopTask,permittedLabel} from './desktop-task.js'
@@ -105,7 +105,9 @@ export class Assistance {
   allowed(self){
     const d=this.hub.data.devices.find(d=>d.id===self)
     return !!this.adapter && !!d && this.hub.data.accounts.some(a=>a.id===d.accountId) &&
-      (this.hub.data.assistAccounts.includes(d.accountId) || this.full(d)) &&
+      // Another person also needs this computer ticked.
+      (d.accountId==='owner' ? this.hub.data.assistAccounts.includes(d.accountId) || this.full(d)
+        : screenOn(this.hub,d.accountId,baseId)) &&
       (d.platform!=='web'||Date.parse(d.expiresAt)>this.now())
   }
   // Only a browser may send this Mac's password. A linked computer, sharing its own screen or not, may not.
@@ -775,7 +777,7 @@ export class Assistance {
     const valid=()=>{
       this.expire()
       return this.session===s && s.active && s.terminalV1===true && !s.manual && !s.upstream &&
-        s.sender===self && s.target===target && inventoryOwner(hub,self) &&
+        s.sender===self && s.target===target && terminalMay(hub,self,target) &&
         (!s.remote || s.inventoryV1 && s.remote.terminalInline && hub.device(target,self).online)
     }
     const typing=op==='terminalInput'
@@ -888,7 +890,7 @@ export class Assistance {
       const agent=hub.agentState?.(self,'desktop.task')
       const revision=agent?.runRevision
       const canAutomate=!!(!manual && d.accountId==='owner' && revision && (remote||this.adapter).automation===true)
-      const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && inventoryOwner(hub,self)
+      const terminalOffer=!manual && !!(remote?remote.terminalInline:hub.terminal) && terminalMay(hub,self,target)
       this.interruption=undefined
       const offer=this.session={terminalOffer,trustedOnly,id:randomUUID(),cancel:new AbortController(),target,remote,sender:self,name:d.name,
         account:d.accountName,trusted:!remote && this.trusted(self),active:false,agent:false,automation:false,manual,canAutomate,providerRevision:revision,until:this.now()+60000}

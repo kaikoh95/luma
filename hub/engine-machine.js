@@ -168,9 +168,6 @@ export function createMachine({
     if (!held) return no('not_found')
     // A program that the owner allowed all counts as the owner's own, as mayGoWhole has it (engine-routes).
     const own = !fromConnection(requester) || rights.all === true
-    const owned = !needsApprover && own && requester.account.standing === 'owner'
-    if (!approver && !owned) return no('needs_person')
-
     const list = catalogue.routes(null)
     const pinned = choice?.route
       ? withNamed(list, {route: choice.route}).find(route => route.id === choice.route)
@@ -178,9 +175,13 @@ export function createMachine({
     if (choice?.route && !pinned) return no('stale_revision')
     const host = pinned?.host ?? choice?.machine,
       provider = pinned?.provider ?? choice?.provider
+    // A member's own run on a machine that is ticked for them counts as theirs, as the owner's does on their own.
+    const lent = requester.account.standing === 'member' && rights.devices?.get(host)?.has('tasks.run') === true
+    const owned = !needsApprover && own && (requester.account.standing === 'owner' || lent)
+    if (!approver && !owned) return no('needs_person')
     const machine = catalogue.machine(host)
-    if (!machine?.hosts || machine.shared || machine.class === 'phone' || machine.account !== requester.account.id)
-      return no('unsupported')
+    if (!machine?.hosts || machine.class === 'phone') return no('unsupported')
+    if (!lent && (machine.shared || machine.account !== requester.account.id)) return no('unsupported')
     if (!catalogue.consented(host, provider)) return no('target_not_granted')
     if (!catalogue.installed(host, provider).ok) return no('unsupported')
 

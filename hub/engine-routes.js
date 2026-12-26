@@ -5,17 +5,21 @@ import {withNamed} from './provider-catalogue.js'
 
 const LEVELS = ['explicit', 'saved', 'feature', 'role', 'machineOverride']
 // A message of the owner's own goes to their own program whole, as when they use it themselves: not where they chose
-// Answer only or local only, and never a connected program's or a member's.
-/** @param {{requester: any, input: any, rights?: {all?: boolean} | null}} call */
+// Answer only or local only, and never a connected program's. A member's goes so on a machine that is ticked for them.
+/** @param {{requester: any, input: any, rights?: {all?: boolean, models?: {hosts: Set<string>}} | null}} call */
 export const mayGoWhole = ({requester, input, rights = null}) =>
   // A program that the owner allowed all goes as the owner's own chat does.
   (!fromConnection(requester) || rights?.all === true) &&
-  requester.account.standing === 'owner' &&
+  (requester.account.standing === 'owner' || !!rights?.models?.hosts.size) &&
   input.answer_only !== true &&
   input.local_only !== true
 export const runsWhole = route => route.type === 'cli' && route.holds.includes('machine-run')
 // What the program takes, the program takes: no size or kind of Luma's stands before it.
 const wholly = (route, {whole}) => whole === true && runsWhole(route)
+
+/** @param {any} route @param {{hosts: Set<string>, local: string | null}} models */
+const lentRoute = (route, models) =>
+  models.hosts.has(route.host) || (route.host === models.local && route.type === 'local')
 
 const priced = price => price !== null && price !== undefined && price !== 'unpriced' && price !== 'unknown'
 
@@ -37,10 +41,13 @@ const FILTERS = [
   [
     'rights',
     (route, {purpose, rights}) =>
-      purpose !== 'machine-run' || rights.providers === 'all' || rights.providers.has(route.host + '/' + route.provider)
+      purpose !== 'machine-run' ||
+      rights.providers === 'all' ||
+      rights.models?.hosts.has(route.host) ||
+      rights.providers.has(route.host + '/' + route.provider)
   ],
-  // A member's turn goes to a local model of this computer alone.
-  ['member', (route, {rights}) => !rights.models || (route.host === rights.models.host && route.type === 'local')],
+  // A member's turn goes to the machines that are ticked for them, and from before invitations to a local model here.
+  ['member', (route, {rights}) => !rights.models || lentRoute(route, rights.models)],
   ['data-class', (route, {dataClass}) => dataClass !== 'local-only' || route.type === 'local'],
   ['picked', (route, request) => !request.size.over || wholly(route, request)],
   [
@@ -97,7 +104,14 @@ export const picks = requester =>
 export function createRoutes() {
   return {
     choose(request) {
-      const level = LEVELS.find(name => request[name] != null) // left out counts as null
+      // The owner's choice for a feature, a role or a machine names none for a member where it points outside theirs.
+      const models = request.rights?.models
+      const theirs = models && request.catalogue.filter(route => lentRoute(route, models))
+      const level = LEVELS.find(
+        name =>
+          request[name] != null && // left out counts as null
+          (!theirs || name === 'explicit' || name === 'saved' || theirs.some(route => matches(route, request[name])))
+      )
       const pin = level && request[level]
       let left = pin ? withNamed(request.catalogue, pin).filter(route => matches(route, pin)) : request.catalogue
       // A card pins a revision: the same route under another one is not what was shown.
@@ -119,10 +133,10 @@ export function createRoutes() {
       return {ok: true, route: effort === null ? route : {...route, effort}, why: level ?? 'first'}
     },
     // The one place that counts picked files. A row that is not there is left to the gate, which says not_found.
-    size(view, {input, requester}) {
+    size(view, {input, requester, rights = null}) {
       const size = {bytes: Buffer.byteLength(canonical(input)), images: 0, audio: 0, pdf: 0}
       if (!picks(requester)) return size
-      const free = mayGoWhole({requester, input})
+      const free = mayGoWhole({requester, input, rights})
       const seen = new Set()
       for (const [index, {kind, id}] of (input.references ?? []).entries()) {
         if (kind !== 'media' || seen.has(id)) continue

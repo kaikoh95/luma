@@ -125,14 +125,13 @@ test('outward has its four names, and null with a fault. With a portal that neve
     native: true,
     deviceClass: 'desktop',
     standing: 'owner',
-    shares: 0,
     accountId: account
   }
   const answer = await plain.opened.outward.paired({sender, route: 'direct', message: home, bytes: 80})
   assert.equal(answer.ok, true)
   assert.deepEqual([answer.home.workspace, answer.home.open, answer.home.proof], [workspace, false, null])
   const shared = await plain.opened.outward.paired({
-    sender: {...sender, shares: 1},
+    sender: {...sender, standing: 'member'},
     route: 'direct',
     message: home,
     bytes: 80
@@ -176,15 +175,14 @@ test('far: a task for the second machine goes to it, one for this machine stays,
   const message = {id: 'message_1', op: 'lookup', body: {operation: 'operation_1'}, epoch: 1}
 
   assert.deepEqual(await port.send(host.machine, message), {here: 'lookup'})
-  // A page, a machine with a share row and one that keeps no call waiting are not there.
-  for (const id of ['device_web', 'device_lent', 'device_far'])
-    await assert.rejects(port.send(id, message), {message: 'no_reply'})
-  await assert.rejects(outward.work('device_lent', workcall), {code: 'not_found'})
+  // A page and one that keeps no call waiting are not there.
+  for (const id of ['device_web', 'device_far']) await assert.rejects(port.send(id, message), {message: 'no_reply'})
 
-  // The second machine keeps one call waiting, and the message leaves with its answer.
-  const waiting = outward.work('device_far', workcall)
+  // The second machine keeps one call waiting, and the message leaves with its answer. That a person was given it
+  // changes nothing for the owner.
+  const waiting = outward.work('device_lent', workcall)
   await settle()
-  port.send('device_far', message).catch(() => {})
+  port.send('device_lent', message).catch(() => {})
   const answer = await waiting
   assert.equal(answer.messages.length, 1)
   assert.deepEqual(JSON.parse(Buffer.from(answer.messages[0].data, 'base64').toString()), message)

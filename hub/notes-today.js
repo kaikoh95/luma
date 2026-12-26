@@ -65,6 +65,7 @@ const offline = () => {
     save: refused,
     remove: refused,
     forget: refused,
+    drop: refused,
     aside: refused,
     written: () => null,
     localWork: async () => {}
@@ -227,6 +228,12 @@ export function notesToday({host}) {
     await answered(() => chat?.forgetMember(hub, accountId))
     await answered(() => host.workspace.forget(accountId))
     members.delete(accountId)
+  }
+
+  // The notebooks that these devices hold of this account: each is removed, and the key is turned.
+  async function drop(hub, devices) {
+    use(hub)
+    for (const device of devices) await host.workspace.remove(device)
   }
 
   async function aside(hub, id, change) {
@@ -396,6 +403,7 @@ export function notesToday({host}) {
     save,
     remove,
     forget,
+    drop,
     aside,
     written,
     localWork

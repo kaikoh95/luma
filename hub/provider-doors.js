@@ -30,7 +30,8 @@ function check(input, fields) {
     throw refused('invalid_input')
 }
 
-function entry(fields, run, {read = true, through = null, lane = null} = {}) {
+// members: a member asks too, and the run cuts what it tells and takes to their machines.
+function entry(fields, run, {read = true, through = null, lane = null, members = false} = {}) {
   return Object.freeze({
     read,
     long: false,
@@ -38,7 +39,11 @@ function entry(fields, run, {read = true, through = null, lane = null} = {}) {
     lane: () => lane,
     run: async call => {
       const {requester, input} = call
-      if (!['coordinator', 'web'].includes(requester?.kind) || requester.account?.standing !== 'owner')
+      const standing = requester?.account?.standing
+      if (
+        !['coordinator', 'web'].includes(requester?.kind) ||
+        (standing !== 'owner' && !(members && standing === 'member'))
+      )
         throw refused('not_owner')
       check(input, fields)
       return run(call)
@@ -140,7 +145,34 @@ export function providerDoors({
     })
   }
 
-  async function list({view, host, channel}) {
+  // What a member is told of AI: the machines ticked for them, and name, model and ready of what runs there.
+  function lentList(view, host, hosts) {
+    return {
+      on: view.setting('providers.on') !== false,
+      own: host.machine,
+      machines: catalogue.list().flatMap(id => {
+        const machine = hosts.has(id) ? catalogue.machine(id) : null
+        if (!machine) return []
+        const providers = providersOf(view, id, null).map(row =>
+          pick(row, ['provider', 'label', 'type', 'state', 'models', 'holds', 'modes', 'efforts'])
+        )
+        return [{id, ...pick(machine, ['name', 'platform', 'online', 'hosts', 'seenAt']), providers}]
+      }),
+      choices: [],
+      features: [],
+      shown: null,
+      detected: null,
+      connections: [],
+      canConnect: false,
+      servers: []
+    }
+  }
+  const lentTo = (host, requester) =>
+    requester.account.standing === 'member' ? host.parts.access.models(requester.account.id).hosts : null
+
+  async function list({view, host, channel, requester}) {
+    const hosts = lentTo(host, requester)
+    if (hosts) return lentList(view, host, hosts)
     const own = host.machine
     const settings = stored(view)
     const shown = settings['providers.shown']
@@ -174,7 +206,9 @@ export function providerDoors({
     }
   }
 
-  function models({input: {machine, provider, cursor = null, query: asked = null}}) {
+  function models({host, requester, input: {machine, provider, cursor = null, query: asked = null}}) {
+    const hosts = lentTo(host, requester)
+    if (hosts && !hosts.has(machine)) throw refused('not_found')
     const words = (asked ?? '').normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean)
     // A digest, so that the cursor of a long query still fits the input that brings it back.
     const filter = createHash('sha256')
@@ -208,8 +242,13 @@ export function providerDoors({
       }))
       .filter(item => words.every(word => item.label.normalize('NFKC').toLowerCase().includes(word)))
     const to = from + PAGE
+    const items = found.slice(from, to)
     return {
-      items: found.slice(from, to),
+      items: hosts
+        ? items.map(item =>
+            pick(item, ['route', 'model', 'label', 'efforts', 'takes', 'context', 'available', 'reason'])
+          )
+        : items,
       next: to < found.length ? Buffer.from(JSON.stringify([filter, to])).toString('base64url') : null
     }
   }
@@ -223,9 +262,23 @@ export function providerDoors({
     return {...value, enabled: value.enabled.filter(id => known.has(id))}
   }
 
-  function write({input: {name, value}}) {
+  // A member chooses for a chat of their own, on a machine that is ticked for them.
+  function theirs(view, host, requester, name, value) {
+    const hosts = lentTo(host, requester)
+    if (!hosts) return true
+    const chat = name.startsWith('route.chat.') ? name.slice('route.chat.'.length) : ''
+    const held = view.row('chats', chat)?.account ?? view.run(view.chat(chat)?.runs[0])?.account
+    return (
+      !!chat &&
+      (held === undefined || held === requester.account.id) &&
+      (value === null || (value.route === undefined && hosts.has(value.machine)))
+    )
+  }
+
+  function write({host, requester, input: {name, value}}) {
     return {
       write(view) {
+        if (!theirs(view, host, requester, name, value)) return {ok: false, code: 'not_found'}
         // The catalogue and the import write the other two names, and choose knows neither.
         const judge = judged =>
           choose(view, {name, value: judged}, {routes: catalogue.routes(null), bound: catalogue.bound, now: Date.now()})
@@ -238,7 +291,10 @@ export function providerDoors({
         const written = new Map(found.entries.map(each => [each.name, each.value]))
         const after = {setting: each => (written.has(each) ? written.get(each) : view.setting(each))}
         const names = Object.keys(JSON.parse(found.changes[0].value.text).settings)
-        return {ok: true, entries: found.entries, changes: found.changes, value: {choices: choicesOf(after, names)}}
+        // A member hears of their own choice alone.
+        const told = requester.account.standing === 'member' ? [name] : names
+        const choices = choicesOf(after, told).filter(one => told.includes(one.name))
+        return {ok: true, entries: found.entries, changes: found.changes, value: {choices}}
       }
     }
   }
@@ -301,7 +357,7 @@ export function providerDoors({
       }),
       writing
     ),
-    'providers.list': entry({}, list),
+    'providers.list': entry({}, list, {members: true}),
     // One small call to the AI that answers chats, on a person's press. No word of its reply is handed on.
     'providers.check': Object.freeze({
       ...entry({}, async () => {
@@ -310,8 +366,15 @@ export function providerDoors({
       }),
       long: true
     }),
-    'providers.models': entry({machine: text, provider: text, cursor: orNone(text), query: orNone(query)}, models),
-    'providers.choose': entry({name: text, value: given}, write, {read: false, through: 'setting', lane: 'choices'}),
+    'providers.models': entry({machine: text, provider: text, cursor: orNone(text), query: orNone(query)}, models, {
+      members: true
+    }),
+    'providers.choose': entry({name: text, value: given}, write, {
+      read: false,
+      through: 'setting',
+      lane: 'choices',
+      members: true
+    }),
     'providers.refresh': entry({machine: text}, refresh),
     'providers.usage': entry({}, call => usage.overview(call.view, who(call))),
     'providers.sessions': entry(

@@ -440,7 +440,8 @@ function editSchedule(view, args, was) {
     reviewed: carried(old, automation),
     exact: null
   }
-  if (consentSha({body}) !== consentSha(was)) body.consent = null
+  // Another person's change ends the yes to run: only the owner gives it again.
+  if (args.unproven || consentSha({body}) !== consentSha(was)) body.consent = null
   const title = input.name === undefined ? was.title : nameOf(input.name)
   return {row: next(was, {title, body, author: args.requester.author, draftedBy: null}), was}
 }
@@ -655,6 +656,8 @@ function changeGoal(view, args) {
   if (op === 'edit') {
     const fields = goalFields(view, args, was.body)
     const body = {...was.body, ...fields, reviewed: carried(was.body, fields.automation)}
+    // Another person's change stops a running goal until the owner starts it.
+    if (args.unproven && body.status === 'active') Object.assign(body, {status: 'stopped', reason: null})
     return {row: next(was, {title: titled(fields.brief), body, author: requester.author, draftedBy: null}), was}
   }
   // A second attempt never stands beside a run of the one before, and none is accepted while it goes on.

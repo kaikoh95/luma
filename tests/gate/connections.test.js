@@ -39,7 +39,6 @@ const channel = (via, x) => ({
   workspace: 'ws-1',
   machine: MACHINE,
   deviceClass: 'desktop',
-  shares: 0,
   label: null,
   handle: null,
   capability: null,

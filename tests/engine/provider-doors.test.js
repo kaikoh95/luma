@@ -149,3 +149,43 @@ test('a new default writes no mode into a pin, and taking full back clears it fr
   assert.deepEqual(settings['route.chat.full'], pin(null))
   assert.equal(settings['route.chat.plans'].mode, 'plan')
 })
+
+test('a member sees the AI of ticked machines alone and chooses it for an own chat alone', async () => {
+  const catalogue = {
+    list: () => ['m1', 'm2'],
+    machine: id => ({name: id, platform: 'macos', online: true, hosts: true, shared: false, seenAt: 0}),
+    routes: () => [],
+    bound: () => 'to'
+  }
+  const view = {
+    setting: () => null,
+    text: () => null,
+    row: (table, id) => (id === 'chat_theirs' ? {account: 'sam'} : id === 'chat_owner' ? {account: 'me'} : null),
+    chat: () => null,
+    run: () => undefined
+  }
+  const doors = providerDoors({catalogue, usage: null, limits: null, connections: () => []})
+  const host = {machine: 'm1', parts: {access: {models: () => ({hosts: new Set(['m2']), local: null})}}}
+  const asked = {requester: {kind: 'web', account: {id: 'sam', standing: 'member'}}, host, view}
+
+  const found = await doors['providers.list'].run({...asked, input: {}, channel: {via: 'portal'}})
+  assert.deepEqual(
+    found.machines.map(one => one.id),
+    ['m2']
+  )
+  assert.deepEqual([found.connections, found.servers, found.choices], [[], [], []])
+  await assert.rejects(async () => doors['providers.models'].run({...asked, input: {machine: 'm1', provider: 'x'}}), {
+    code: 'not_found'
+  })
+
+  const choose = async (name, value) =>
+    (await doors['providers.choose'].run({...asked, input: {name, value}})).write(view)
+  const lent = {machine: 'm2'}
+  for (const [name, value] of [
+    ['providers.on', false],
+    ['route.role.thinking', lent],
+    ['route.chat.chat_owner', lent],
+    ['route.chat.chat_theirs', {machine: 'm1'}]
+  ])
+    assert.deepEqual(await choose(name, value), {ok: false, code: 'not_found'})
+})

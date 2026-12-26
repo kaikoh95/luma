@@ -29,7 +29,7 @@ test('canThink is true with a chosen route and nothing in the profile, and a mem
   hub.data.accounts.push({id: 'member-1', name: 'Member', role: 'member'})
   hub.data.devices.push({id: 'their-phone', accountId: 'member-1', platform: 'ios'})
   assert.equal(hub.hasAI('their-phone'), false)
-  assert.deepEqual(asked.at(-1), ['luma.ask', true])
+  assert.deepEqual(asked.at(-1), ['luma.ask', 'member-1'])
 
   // The form that saves an API key opens, and answers with the same state.
   const form = localModels(hub, {store: {all: () => ({}), method: 'made-up'}})

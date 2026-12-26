@@ -478,3 +478,24 @@ test('the precheck of a drawing that is refused answers the node in at', () => {
   no(save(w, {name: 'A', drawn: ' '.repeat(60_001)}), 'drawn')
   assert.equal(w.view.rows('automations').length, 0)
 })
+
+test("another person's change of a schedule or a running goal waits for the owner", () => {
+  const w = world()
+  const row = w.create()
+  const active = w.activate(row, true).row
+  assert.ok(active.body.consent)
+  const edited = w.change(active, {op: 'edit', missed: 'skip'}, {unproven: true}).row
+  assert.deepEqual([edited.body.status, edited.body.consent], ['paused', null])
+
+  const goal = w.run('goals.change', {op: 'create', brief: 'Tidy'}).row
+  const started = w.run('goals.change', {goal: goal.id, op: 'start'}, {base: goal.revision}).row
+  const changed = w.run(
+    'goals.change',
+    {goal: goal.id, op: 'edit', brief: 'Tidy more'},
+    {
+      base: started.revision,
+      unproven: true
+    }
+  )
+  assert.equal(changed.row.body.status, 'stopped')
+})

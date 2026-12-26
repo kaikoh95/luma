@@ -144,7 +144,6 @@ async function realCoordinator(t) {
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     handle: null,
     capability: null,
@@ -182,7 +181,7 @@ async function realCoordinator(t) {
 test('over a pair of channels to the real createPaired: hello, list and a call with label.tag, and the same label without a tag stays on this machine', async t => {
   const there = await realCoordinator(t)
   const wire = []
-  const sender = {id: device, native: true, deviceClass: 'desktop', standing: 'owner', shares: 0, accountId: account}
+  const sender = {id: device, native: true, deviceClass: 'desktop', standing: 'owner', accountId: account}
   const carrier = createCarrier({
     call: (message, {signal}) => {
       wire.push(message)

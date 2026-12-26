@@ -14,6 +14,7 @@ import {workspaceStore,fingerprint} from './workspace-store.js'
 import {workspaceSnapshot} from './state-sync.js'
 import {boxChars,requestBytes,tooMuch} from './reference-payload.js'
 import {Problem,requireThat} from './core.js'
+import {of as personOf,unjoined} from './people.js'
 import {limits} from './engine-contract.js'
 import {appInvitation} from './pairing-code.js'
 import {localInventory,localWorkStatus} from './local-work.js'
@@ -86,7 +87,7 @@ export const errorCode=e=>typeof e?.code==='string' && /^[a-z][a-z0-9_]{0,39}$/.
 export const coded=(status,code)=>Object.assign(new Problem(status,code),{code})
 // The door of the engine refuses with a plain error that has a status.
 export const doorProblem=e=>!(e instanceof Problem) && Number.isInteger(e?.status)?coded(e.status,e.code):e
-const typed=['state','portalId','pair','clipboard','screens','view','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector']
+const typed=['state','portalId','pair','clipboard','screens','view','ask','sessions','agent','resources','shares','placement','unpair','destinations','goals','schedules','resolve','assist','connector','people']
 export async function cloudExchange(peer,path,body,send=service){
   const job=/^jobs\/([0-9a-f-]{36})\/resolve$/.exec(path)
   const op=job?'resolve':path
@@ -122,8 +123,8 @@ export function carriedLines({hub,outward,account,now=()=>Date.now()}){
     if(!device) return carriedNo(message)
     const native=desktops.includes(device.platform),owner=device.accountId==='owner'
     const sender={id:device.id,native,deviceClass:native?'desktop':device.platform==='web'?'web':'phone',standing:owner?'owner':'member',
-      shares:(hub.data.shares||[]).filter(s=>s.deviceId===device.id).length,accountId:owner?account:device.accountId}
-    if(!native || !owner || sender.shares) return carriedNo(message)
+      accountId:owner?account:device.accountId}
+    if(!native || !owner) return carriedNo(message)
     return outward.paired({sender,route,message,bytes,signal})
   }
   return {
@@ -436,6 +437,9 @@ export class CloudTasks {
       delete hub.data.cloud
       if(hub.invite?.cloudPin) hub.invite=null
       for(const d of [...hub.data.devices]) if(d.cloudPin) hub.unpair(d.id,false)
+      hub.data.accounts=hub.data.accounts.filter(a=>!unjoined(a))
+      for(const a of hub.data.accounts) delete a.invite
+      hub.data.shares=hub.data.shares.filter(s=>hub.data.accounts.some(a=>a.id===s.accountId))
       hub.save()
       if(key) await this.send({op:'disable',key},{timeout:5000,signal:this.controller.signal}).catch(()=>{})
       return {ok:true}
@@ -467,7 +471,7 @@ export class CloudTasks {
   engineMember(self){
     const d=this.hub.clipOwner(self)
     if(!this.active || d?.platform!=='web' || d.accountId==='owner' || !this.workspace.bound(d)) return null
-    return this.hub.data.accounts.some(a=>a.id===d.accountId && a.role==='member')?d.accountId:null
+    return personOf(this.hub,d.accountId).on?d.accountId:null
   }
   // STATE: the owner's field whole. A member gets its role and nothing of the owner's agents.
   engineState(self){
@@ -585,7 +589,7 @@ export class CloudTasks {
        typeof task.pinHash!=='string' || !pinPattern.test(task.pinHash)) return
     const peer=this.hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
     let result={status:403}
-    if(peer){
+    if(peer && (peer.accountId==='owner' || personOf(this.hub,peer.accountId).on)){
       try{result=this.workspace.run(peer,task.storage)}catch{result={status:503}}
     }
     await this.send({op:'stored',key,id:task.id,result},{signal:this.controller.signal,timeout:10000})
@@ -635,8 +639,11 @@ export class CloudTasks {
     const hub=this.hub,i=hub.invite
     const pending=i?.cloudPin && hash(i.cloudPin)===task.pinHash && i.expires>Date.now()
     const peer=pending?null:hub.data.devices.find(d=>d.cloudPin && hash(d.cloudPin)===task.pinHash)
-    if((!pending && !peer) || (task.box.length>32768 && !peer)) return
-    const pin=pending?i.cloudPin:peer.cloudPin,secret=pending?hash(i.code):peer.hash
+    // A pin that a browser has joined with is that browser's, whatever still stands in the account.
+    const invited=pending||peer?null:hub.data.accounts.find(a=>a.invite && hash(a.invite.pin)===task.pinHash && a.invite.expires>Date.now())
+    if((!pending && !peer && !invited) || (task.box.length>32768 && !peer)) return
+    const invitation=invited?.invite
+    const pin=pending?i.cloudPin:invited?invitation.pin:peer.cloudPin,secret=pending?hash(i.code):invited?invitation.key:peer.hash
     const signal=AbortSignal.any([this.controller.signal,this.route(pin).controller.signal])
     let msg
     try{msg=unseal(task.box,secret,pin,'request')}catch{return}
@@ -667,8 +674,11 @@ export class CloudTasks {
         ['ios','android'].includes(peer?.platform) && msg.op==='clipboard' && msg.data?.op==='write'
       const size=msg.data && typeof msg.data==='object' && !Array.isArray(msg.data)?Buffer.byteLength(JSON.stringify(msg.data)):0
       requireThat(size<=requestBytes,413,tooMuch)
-      requireThat(size>0 && size<=(pending?16384:requestBytes),400,'Invalid task data.')
-      if(pending){
+      requireThat(size>0 && size<=(pending||invited?16384:requestBytes),400,'Invalid task data.')
+      if(invited){
+        data=await this.join(invited,{task,msg,pin,key,signal,live})
+        recipient=hub.data.devices.find(device=>device.id===data.deviceId)
+      }else if(pending){
         requireThat(!i.browser || i.accountId!=='owner' || !this.signIn,409,'Finish signing in before pairing your workspace.')
         requireThat(msg.op==='pair' && msg.data.code===i.code && (msg.data.platform==='web')===i.browser,403,'Wrong invitation type.')
         data=await this.ordered(pin,msg,async()=>{
@@ -738,6 +748,31 @@ export class CloudTasks {
       }
     }
   }
+  // The invitation is for one address. The portal says whose session sent the message, and nothing in the box can.
+  async join(account,{task,msg,pin,key,signal,live}){
+    const hub=this.hub,invitation=account.invite
+    requireThat(msg.op==='pair' && hash(String(msg.data.code))===invitation.key && msg.data.platform==='web',403,'Wrong invitation type.')
+    const email=typeof task.email==='string'?task.email.trim().toLowerCase():''
+    if(!email || email!==account.email) throw coded(403,'wrong_account')
+    const stands=()=>{
+      requireThat(live() && hub.data.accounts.includes(account) && account.invite===invitation && invitation.expires>Date.now(),409,'Pairing changed.')
+      if(!personOf(hub,account.id).on) throw coded(403,'access_off')
+    }
+    return this.ordered(pin,msg,async()=>{
+      stands()
+      await this.send({op:'activate',key,pin},{signal,timeout:12000})
+      stands()
+      const result=hub.pair(msg.data,true,{accountId:account.id,code:msg.data.code,expires:invitation.expires,browser:true,cloudPin:pin,host:null})
+      delete account.invite
+      account.joined=true
+      // The name of their profile, where it is one and nobody else has it.
+      const name=typeof task.name==='string'?task.name.normalize('NFKC').replace(/\s+/g,' ').trim():''
+      if(name && name.length<=40 && !/[\p{C}]/u.test(name) &&
+          !hub.data.accounts.some(a=>a!==account && a.name.toLowerCase()===name.toLowerCase())) account.name=name
+      hub.save()
+      return {...result,account:{id:account.id,role:account.role,name:account.name}}
+    })
+  }
   // A mismatch between the relay class and the op in the box does nothing.
   carry(peer,whole,msg,signal){
     if(!whole) return carriedNo(msg.data)
@@ -758,6 +793,10 @@ export class CloudTasks {
     switch(op){
       case 'workspaceTerminal': return workspaceTerminal(this,self,data,signal)
       case 'devicePairing': return this.devicePairing(self,data)
+      case 'people': {
+        if(!this.engineOwner(self)) throw coded(403,'not_owner')
+        return this.people.handle(data)
+      }
       case 'state': {
         if(data.report) try{hub.pool.record(self,data.report)}catch{ /* best effort */ }
         const state=hub.state(self)
@@ -837,6 +876,9 @@ export class CloudTasks {
     this.watching=true
     this.maintain()
   }
+  invited(){
+    return this.hub.data.accounts.filter(a=>a.invite && a.invite.expires>Date.now()).map(a=>a.invite.pin)
+  }
   // The regular server maintenance tick also covers an expired invitation,
   // unpair or account revocation while a long poll is still outstanding.
   maintain(){
@@ -850,6 +892,7 @@ export class CloudTasks {
     if(hub.data.cloud.expires!==untilRemoved) void this.keepPairings(key)
     const pins=new Set(hub.data.devices.map(d=>d.cloudPin).filter(Boolean))
     if(hub.invite?.cloudPin && hub.invite.expires>Date.now()) pins.add(hub.invite.cloudPin)
+    for(const pin of this.invited()) pins.add(pin)
     for(const pin of pins) this.route(pin)
     for(const pin of hub.data.cloud.removals||[]) if(pinPattern.test(pin)) this.route(pin)
     let removing=Array.from(this.routes.values()).filter(row=>row.busy).length
@@ -906,7 +949,7 @@ export class CloudTasks {
   async poll(){
     if(this.busy || this.stopped || !this.active || this.work.size>capacity-batchSize) return
     const hub=this.hub,key=hub.data.cloud.key
-    if(!hub.data.devices.some(d=>d.cloudPin) && !(hub.invite?.cloudPin && hub.invite.expires>Date.now())) return
+    if(!hub.data.devices.some(d=>d.cloudPin) && !(hub.invite?.cloudPin && hub.invite.expires>Date.now()) && !this.invited().length) return
     // Reserve space for a full relay batch. Rapid empty replies (for example
     // from a stale receiver after a restart) must not burn the poll allowance.
     const now=Date.now()

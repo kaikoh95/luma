@@ -67,6 +67,19 @@ const isOwn = (item, connection) =>
   (item.kind !== 'note' && item.author.kind === 'connection' && item.author.id === connection) ||
   askedBy(item) === connection
 
+// What a member who was given the owner's notes may read of the owner's. Never a chat, a chat's file, a draft, a clip,
+// a withheld row or a row that another person wrote.
+const SHARED = new Set(['note', 'media', 'universe', 'universe-entry', 'automation', 'schedule', 'goal'])
+const sharedWith = (rights, item, universe) =>
+  item.account === rights.shared &&
+  SHARED.has(item.kind) &&
+  !(item.kind === 'media' && item.body?.chat) &&
+  item.author.kind !== 'member' &&
+  item.withheld === false &&
+  (!universe || universe.withheld === false) &&
+  item.draftOf === 'none' &&
+  item.ownerOfChat === 'none'
+
 // Whether the rights hold this item under this scope. 'ask' holds none. Universes and automations have lists of their
 // own, and the Universe list is judged with the rows above.
 function granted(rights, scope, item) {
@@ -84,7 +97,15 @@ export function createIsolation({access, coordinator = null}) {
     if (!item) return true
     const connected = fromConnection(requester),
       connection = connected ? requester.origin.connection : null
-    if (item.account !== requester.account.id) return true
+    const borrowed =
+      item.account !== requester.account.id &&
+      requester.account.standing === 'member' &&
+      sharedWith(
+        access.rights(view, requester),
+        item,
+        item.kind === 'universe-entry' ? view.row('universes', item.universe) : null
+      )
+    if (item.account !== requester.account.id && !borrowed) return true
     // A Universe row is its own Universe, and an entry is bound by the row of its Universe in all of it. Any other
     // item is bound by its Universe's computers alone: a locked Universe closes its entries and not its notes.
     const entry = item.kind === 'universe' || item.kind === 'universe-entry'

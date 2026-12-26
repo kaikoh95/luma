@@ -21,6 +21,7 @@ import {ChatSessions} from './sessions.js'
 import {createPairedHost} from './model-paired.js'
 import {handleOrganizer} from './organizer.js'
 import { Assistance } from './assist.js'
+import {createPeople} from './people.js'
 import { localAppTask } from './local-app-task.js'
 import {windowsScreen} from './windows-screen.js'
 import {macFrames} from './mac-frames.js'
@@ -251,6 +252,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     schedules=new Schedules(hub)
     cloud=new CloudTasks(hub,{goals,schedules,assistance},cloudSend)
     cloud.own=new Pairing(hub,cloud,{linked})
+    cloud.people=createPeople({hub,cloud,assistance,site})
     // What the owner of a main computer paired from here loses full control where that computer refuses the link.
     linked.lost=id=>{
       cloud.dropIssuer(id)
@@ -261,10 +263,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     hub.universe=universeRuntime(hub,cloud,{keychain:providerKey})
     hub.workspaceOwner=id=>cloud.pairingOwner(id)
     hub.ownWeb=id=>cloud.engineOwner(id)
-    // A paired device that counts as the owner's own, as for full control, and that shares nothing.
+    // A paired device that counts as the owner's own, as for full control. One that is ticked for a person stays so.
     hub.ownDevice=id=>{
       const device=hub.data.devices.find(d=>d.id===id)
-      return device?.accountId==='owner' && !hub.data.shares?.some(s=>s.deviceId===id) && cloud.ownPairing(device)
+      return device?.accountId==='owner' && cloud.ownPairing(device)
     }
     hub.directViewer=id=>cloud.directViewer(id)
     capture=clipCapture(hub,linked.link)
@@ -617,6 +619,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
       idle()
       return result
     }
+    if(!get && local && path==='/v1/people') return cloud.people.handle(data)
     if (!get && path==='/v1/assist') return assistance.handle(self,data)
     if (!get && path==='/v1/destinations') return hub.destination(self,data)
     if(!get && local && path==='/v1/cloud') return cloud.setup(data)
