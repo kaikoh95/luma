@@ -53,17 +53,17 @@ async function world(t) {
     ...chatDoors({history, sources: null, local: {has: () => false, away: () => false}, queue: () => null})
   }
   const {channel, requester} = w.owner
-  const given = (input, who = requester) => ({
+  const given = (input, who = requester, via = channel.via) => ({
     view: w.view,
     host: w.host,
     products: w.products,
-    channel: who === requester ? channel : {...channel, account: who.account},
+    channel: who === requester ? {...channel, via} : {...channel, account: who.account},
     requester: who,
     store: {workspace: w.host.workspace},
     input,
     signal: new AbortController().signal
   })
-  const ask = async (entry, input = {}, who) => doors[entry].run(given(input, who))
+  const ask = async (entry, input = {}, who, via) => doors[entry].run(given(input, who, via))
   // An entry of the way 'history' gives a write, which the door appends.
   const appended = async (entry, input) => {
     const {write} = await doors[entry].run(given(input))
@@ -306,4 +306,35 @@ test('a schedule or goal whose workflow’s Universe is deleted does not start e
   assert.deepEqual([listed.away, listed.next], [true, null])
   const answer = await u.ask('workflows.now', {schedule, key: 'key-run-now'})
   assert.equal(answer.problem, 'unsupported')
+})
+
+test('the map of a Universe gives its entries without a withheld one, a source or a file', async t => {
+  const u = await world(t)
+  const {rows} = projectGraph({
+    graph: {
+      id: first,
+      entries: [
+        {id: 'owl', title: 'Owl', text: 'Barn owl', source: 'chat:c1', original: {id: 'f1', name: 'owl.pdf'}},
+        {id: 'hid', title: 'Hidden', text: 'Not this'}
+      ],
+      edges: [{from: 'owl', to: 'hid', kind: 'arrow'}]
+    },
+    version: '2',
+    origin: 'local',
+    scope: 'luma-local:' + first,
+    account,
+    workspace,
+    machine: u.w.host.machine,
+    was: () => null,
+    credential: () => false,
+    digest: sha
+  })
+  const held = rows.map(row => ({table: 'universes', id: row.id, value: {...row, withheld: row.id === 'hid'}}))
+  await u.w.host.parts.journal.transact(() => ({entries: [], changes: held, value: null}), {lane: 'owner'})
+  const answer = await u.ask('knowledge.map', {universe: first}, undefined, 'portal')
+  assert.deepEqual(Object.keys(answer), ['id', 'name', 'colour', 'entries', 'cursor'])
+  assert.deepEqual(answer.entries, [
+    {id: 'owl', title: 'Owl', text: 'Barn owl', type: 'Note', tags: [], themes: [], next: []}
+  ])
+  await assert.rejects(u.ask('knowledge.map', {universe: 'nowhere'}), refusedWith('not_found'))
 })

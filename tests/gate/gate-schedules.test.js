@@ -96,7 +96,6 @@ function start(h, more = {}) {
       handle: requester.id,
       account: {id: account, standing: 'owner'},
       deviceClass: via === 'paired' ? 'desktop' : 'hub',
-      shares: 0,
       insideRun: false
     },
     requester,

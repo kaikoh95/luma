@@ -34,7 +34,6 @@ const CHANNEL = new Set([
   'workspace',
   'machine',
   'deviceClass',
-  'shares',
   'label',
   'handle',
   'capability',

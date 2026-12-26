@@ -79,7 +79,6 @@ async function world(t) {
     workspace,
     machine: opened.host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     handle: null,
     capability: null,

@@ -45,7 +45,6 @@ async function world(t) {
         native: true,
         deviceClass: 'desktop',
         standing: 'owner',
-        shares: 0,
         accountId: 'owner'
       }
       return coordinator.receive({sender, message, bytes: JSON.stringify(message).length})

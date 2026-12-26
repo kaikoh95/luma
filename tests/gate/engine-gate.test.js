@@ -220,11 +220,6 @@ test("an agent's door refuses a person who is not the owner", async () => {
   refused(await w.check(local(w, {account: {id: w.agent.account.id, standing: 'member'}})), 'not_connected', '1')
 })
 
-test("an agent's door refuses a machine that is shared with another account", async () => {
-  const w = await gateWorld()
-  refused(await w.check(local(w, {shares: 1})), 'not_connected', '1')
-})
-
 test("each agent's door takes its one class of device and refuses every other", async () => {
   const w = await gateWorld()
   await paired(w)
@@ -370,7 +365,6 @@ test('a paired machine and the hosted door hear only not_connected until the req
   const status = {action: 'luma.status', input: {}, ask: null}
   refused(await w.check(atDoor(w, 'paired', status)), 'not_connected', '2')
   refused(await w.check(atDoor(w, 'hosted', status)), 'not_connected', '2')
-  refused(await w.check(atDoor(w, 'paired', status, {shares: 1})), 'not_connected', '1')
   await w.patch({holds: []}, 'conn_paired')
   refused(await w.check(atDoor(w, 'paired', {action: 'nothing.here'})), 'invalid_input', '4')
 })

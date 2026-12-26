@@ -26,7 +26,7 @@ import {pressJob} from './engine-press.js'
 const beatMs = 2000
 const systems = {darwin: 'macos', win32: 'windows', linux: 'linux'}
 const optionsOf = connector => (connector === true ? {} : connector)
-const mine = device => device.native === true && device.shares === 0
+const mine = device => device.native === true
 
 // What the hosted side sends to its Worker, where the caller of start() hands in no post of its own.
 const postTo =
@@ -124,7 +124,6 @@ export async function openConnector({
       workspace: engine.workspace,
       machine: host.machine,
       deviceClass: 'hub',
-      shares: 0,
       label: null,
       handle: null,
       capability: null
@@ -254,7 +253,6 @@ export async function openConnector({
       constellation: engine.constellation,
       workspace: engine.workspace,
       machine: host.machine,
-      shares: 0,
       handle: null,
       capability: null
     })

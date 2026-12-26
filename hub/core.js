@@ -12,7 +12,7 @@ import { privatePairing } from './pairing-code.js'
 import { destinations, setDestination, checkTarget, routing } from './destinations.js'
 import { desktop, windowsActions, phoneActions, phoneAI, windowsApps } from './planner.js'
 import { sha } from './engine-identity.js'
-import { accountsFor, named, of as personOf, withdraw } from './people.js'
+import { accountsFor, holding, named, of as personOf, withdraw } from './people.js'
 
 // One enrolled coordinator and its bound owner workspace see each other's goals and schedules by title.
 const enrolled=id=>typeof id==='string' && /^[0-9a-f]{32}$/.test(id)
@@ -498,7 +498,7 @@ export class Hub {
     const workflows=workflowsFor(this,self)
     const localWorkflowCount=self!==baseId && workflows?Math.max(0,plans(this,'workflows').length-workflows.length):0
     const phoneScreen=this.sessions?.phonePreviews?.status(self)
-    return {self,account:account.id==='owner'?account:named(account),accounts:accountsFor(this,account.id),devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
+    return {self,account:account.id==='owner'?account:holding(this,account),accounts:accountsFor(this,account.id),devices,...(phoneScreen?{phoneScreen}:{}),destinations:destinations(this,self),
       ...(this.sessions?{chatSessions:this.sessions.list(self),browserSessions:this.sessions.browsers(self)}:{}),
       ...(work?{linkedWork:work}:{}),
       agent:this.agentState(self),

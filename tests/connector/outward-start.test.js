@@ -125,14 +125,13 @@ test('outward has its four names, and null with a fault. With a portal that neve
     native: true,
     deviceClass: 'desktop',
     standing: 'owner',
-    shares: 0,
     accountId: account
   }
   const answer = await plain.opened.outward.paired({sender, route: 'direct', message: home, bytes: 80})
   assert.equal(answer.ok, true)
   assert.deepEqual([answer.home.workspace, answer.home.open, answer.home.proof], [workspace, false, null])
   const shared = await plain.opened.outward.paired({
-    sender: {...sender, shares: 1},
+    sender: {...sender, standing: 'member'},
     route: 'direct',
     message: home,
     bytes: 80

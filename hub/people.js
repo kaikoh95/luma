@@ -25,7 +25,7 @@ const READS = new Set(
   [
     ['notes', 'enrol feed acknowledge heads open file manifest'],
     ['workflows', 'list read run schedules goals slots'],
-    ['knowledge', 'list']
+    ['knowledge', 'list map']
   ].flatMap(([area, names]) => names.split(' ').map(name => area + '.' + name))
 )
 const READ_STARTS = new Set(['universe.search', 'universe.read'])
@@ -77,6 +77,13 @@ export function borrowed(value) {
 /** What anyone may be told of an account. */
 export const named = ({id, role, name}) => ({id, role, name})
 
+/** A member's own account as their state gives it: what they hold, and whose things those are. */
+export const holding = (hub, account) => ({
+  ...named(account),
+  access: {level: of(hub, account.id).level},
+  owner: hub.data.accounts.find(one => one.id === 'owner').name
+})
+
 /** The accounts as the state gives them: the owner hears who was invited, and nobody hears a pin or a key. */
 export function accountsFor(hub, viewer) {
   if (viewer !== 'owner') return hub.data.accounts.filter(one => !unjoined(one)).map(named)
@@ -84,6 +91,7 @@ export function accountsFor(hub, viewer) {
     ...named(one),
     ...(one.email && {email: one.email}),
     ...(one.access && !one.access.legacy && {access: one.access}),
+    ...(one.role === 'member' && {screen: !!hub.data.assistAccounts?.includes(one.id)}),
     ...(one.invite && {invited: {expires: one.invite.expires}}),
     ...(one.role === 'member' && {
       linked: (hub.data.devices ?? []).some(device => device.accountId === one.id && device.platform === 'web')

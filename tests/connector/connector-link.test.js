@@ -48,8 +48,8 @@ test('with a made-up ENGINEHOST.outward of exactly the four names: one call of a
   assert.deepEqual(
     made.calls.paired.map(call => [call.route, call.sender]),
     [
-      ['direct', {id: near.id, native: true, deviceClass: 'desktop', standing: 'owner', shares: 0, accountId: ACCOUNT}],
-      ['relay', {id: far.id, native: true, deviceClass: 'desktop', standing: 'owner', shares: 0, accountId: ACCOUNT}]
+      ['direct', {id: near.id, native: true, deviceClass: 'desktop', standing: 'owner', accountId: ACCOUNT}],
+      ['relay', {id: far.id, native: true, deviceClass: 'desktop', standing: 'owner', accountId: ACCOUNT}]
     ]
   )
   assert.deepEqual(made.calls.paired[1].message, message(2))
@@ -115,11 +115,12 @@ test('/v1/connector on the loopback listener, from a browser page, a phone, a we
   await assert.rejects(direct(w, web, message(2), {browser: true}), {status: 404})
   assert.deepEqual(await direct(w, phone, message(3)), no(uuid(103)))
   assert.deepEqual(await direct(w, web, message(4)), no(uuid(104)))
-  assert.deepEqual(await direct(w, lent, message(5)), no(uuid(105)))
   assert.deepEqual(await direct(w, member, message(6)), no(uuid(106)))
   // The web pin over the relay, where it is paired.
   assert.deepEqual((await w.task(web, 'connector', message(7), {kind: 'connector'})).data, no(uuid(107)))
   assert.equal(made.calls.paired.length, 0)
+  // That a person was given this machine takes nothing from the owner's connector on it.
+  assert.equal((await direct(w, lent, message(5))).ok, true)
 
   // The bucket of a device, apart from every other device: a guard against a program that runs wild.
   for (let n = 0; n < 1199; n++) await direct(w, phone, message(8))

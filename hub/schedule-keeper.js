@@ -71,7 +71,6 @@ export function createKeeper({host, clock, today = () => null, drawn = null, tic
       workspace,
       machine: host.machine,
       deviceClass: 'hub',
-      shares: 0,
       label: null,
       capability: null,
       peer: null,

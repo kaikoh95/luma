@@ -226,14 +226,7 @@ export function createGate(parts) {
     } = ctx
     const {via} = channel
     if (doors.includes(via)) {
-      if (
-        !(
-          switchedOn(view, via) &&
-          channel.account.standing === 'owner' &&
-          channel.deviceClass === DEVICE[via] &&
-          channel.shares === 0
-        )
-      )
+      if (!(switchedOn(view, via) && channel.account.standing === 'owner' && channel.deviceClass === DEVICE[via]))
         no('not_connected', '1')
       // null: the peer could not be placed, which counts as inside a run
       if (channel.insideRun !== false) no(channel.label ? 'inside_a_run' : 'not_connected', '1')

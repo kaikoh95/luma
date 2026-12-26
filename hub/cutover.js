@@ -229,7 +229,6 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       workspace,
       machine: app ? host.machine : 'none',
       deviceClass: app ? 'hub' : 'web',
-      shares: 0,
       label: null,
       handle: app ? null : peer.id,
       capability: null,
@@ -250,8 +249,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       name: device.name,
       accountId: device.accountId === 'owner' ? account : device.accountId,
       platform: device.platform,
-      native: desktops.includes(device.platform),
-      shares: (data.shares ?? []).filter(share => share.deviceId === device.id).length
+      native: desktops.includes(device.platform)
     }))
   }
   // The machines that are linked here and may take work: native and the owner's. One that is ticked for a person stays.

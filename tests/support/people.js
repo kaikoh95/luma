@@ -1,4 +1,5 @@
 // A hub with its relay side, and a portal that stands in for the real one: it remembers what it was asked.
+import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {CloudTasks, seal, site, unseal} from '../../hub/cloud.js'
 import {Hub} from '../../hub/core.js'
@@ -74,8 +75,37 @@ export function peopleWorld(t, dir, {mail = () => ({sent: true})} = {}) {
     return {status, data}
   }
 
+  // The owner's verified web page, paired already. ask() sends one message the whole way over the relay; again
+  // repeats the message before it, ID and all.
+  async function ownerBrowser() {
+    const pin = 'P'.repeat(12),
+      token = 't'.repeat(43)
+    hub.data.devices.push({
+      id: 'owner_web',
+      name: 'Page',
+      platform: 'web',
+      accountId: 'owner',
+      capabilities: [],
+      cloudPin: pin,
+      hash: hash(token),
+      expiresAt: '2099-01-01T00:00:00.000Z'
+    })
+    cloud.workspace.bound = () => true
+    let request
+    return {
+      async ask(op, data, {again = false} = {}) {
+        if (!again) request = '00000000-0000-4000-9000-' + String(++asked).padStart(12, '0')
+        const before = answers.length
+        const box = seal({op, data, request, at: NOW, token}, hash(token), pin, 'request')
+        await cloud.process({id: 't', pinHash: hash(pin), box}, hub.data.cloud.key)
+        assert.equal(answers.length, before + 1)
+        return unseal(answers.at(-1), hash(token), pin, 'response')
+      }
+    }
+  }
+
   t.after(() => cloud.close())
-  return {hub, cloud, people, sent, forgotten, dropped, join, codeOf}
+  return {hub, cloud, people, sent, forgotten, dropped, join, codeOf, ownerBrowser}
 }
 
 export const invitation = (email, more = {}) => ({
