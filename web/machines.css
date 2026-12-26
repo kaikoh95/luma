@@ -23,7 +23,7 @@ h2.machine-name{font-size:19px}
 .machine-head{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .machine-head .machine-words{flex:1 1 150px}
 .machine-readings,.machine-reserves{border:1px solid var(--line);border-radius:18px;background:var(--surface,#fff);padding:18px}
-.machine-page .meta{margin:0;font-size:12px;line-height:1.55;color:var(--dim)}
+:is(.machine-page,.machine-list) .meta{margin:0;font-size:12px;line-height:1.55;color:var(--dim)}
 .machine-readings{display:grid;gap:10px}
 .machine-reserves{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
 .machine-access:empty{display:none}
