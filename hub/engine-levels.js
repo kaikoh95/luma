@@ -107,9 +107,11 @@ export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedB
  * that does not count as their own started it. proven(id) says that of a device, as for full control. oldLinks() says
  * whether a link whose workspace was never proved is paired now; unknown then says of a row from before saves named
  * their device that nobody can tell whose it is.
- * @param {{catalogue: any, proven?: (id: string) => boolean, oldLinks?: () => boolean}} given
+ * A member's own run on a machine that is ticked for them (lent) takes the same mode as the owner's.
+ * @param {{catalogue: any, proven?: (id: string) => boolean, oldLinks?: () => boolean,
+ *   lent?: (account: string, machine: any) => boolean}} given
  */
-export function createOwnFull({catalogue, proven = () => false, oldLinks = () => false}) {
+export function createOwnFull({catalogue, proven = () => false, oldLinks = () => false, lent = () => false}) {
   const unknown = row => unsure(row) && oldLinks() === true
   /** @param {any} view @param {{requester?: any, runId?: string | null, automation?: string | null}} of */
   const mine = (view, {requester = null, runId = null, automation = null}) => {
@@ -134,6 +136,15 @@ export function createOwnFull({catalogue, proven = () => false, oldLinks = () =>
     }
     return true
   }
+  /** @param {any} view @param {{requester?: any, runId?: string | null, automation?: string | null, machine?: any}} of */
+  const theirOwn = (view, {requester = null, runId = null, automation = null, machine = null}) => {
+    const account = requester?.account
+    if (account?.standing !== 'member' || fromConnection(requester) || automation) return false
+    if (!lent(account.id, machine)) return false
+    for (let run = runId ? view.run(runId) : null; run; run = run.parent ? view.run(run.parent) : null)
+      if (run.draftedBy || run.account !== account.id) return false
+    return true
+  }
   /**
    * @param {any} view
    * @param {{requester?: any, runId?: string | null, automation?: string | null, machine?: string | null,
@@ -143,7 +154,7 @@ export function createOwnFull({catalogue, proven = () => false, oldLinks = () =>
   const full = (view, of) => {
     const {machine, provider} = of
     const mode = fullModeOf(provider)
-    if (!mode || !mine(view, of)) return null
+    if (!mode || !(mine(view, of) || theirOwn(view, of))) return null
     const listed = catalogue
       .routes(null)
       .some(route => route.host === machine && route.provider === provider && route.permissions?.includes(mode))

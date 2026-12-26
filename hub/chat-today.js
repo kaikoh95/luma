@@ -10,6 +10,7 @@ import {baseId} from './coordinator.js'
 import {linkedWork, Problem} from './core.js'
 import {codes, fromConnection, personTitle} from './engine-contract.js'
 import {canonical, sha} from './engine-identity.js'
+import {of as personOf} from './people.js'
 
 const valid = value => typeof value === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const archiveId = id => typeof id === 'string' && /^[\w-]{1,128}$/.test(id)
@@ -523,6 +524,11 @@ export function chatToday({host}) {
       throw new Problem(400, said.request)
     hub.maintain()
     const who = caller(hub, self)
+    if (who.account !== account) {
+      const held = personOf(hub, who.account)
+      if (!held.legacy && !held.machines.size)
+        throw new Problem(409, 'No machine is shared with you, so there is no AI to answer.')
+    }
     const answered = turn => {
       const {session, result} = statusOf(who, turn, true)
       return result ? {...result, session} : {session, background: true}
@@ -599,8 +605,10 @@ export function chatToday({host}) {
       text,
       references: inputReferences(view, written.value.references),
       chat: chatId,
-      // A member's turn names no machine: the gate refuses one, the member's own phone too.
-      ...(target === baseId || who.account !== account ? {} : {machine: target}),
+      // A member's turn names only a machine that is ticked for them, never their own phone.
+      ...(target === baseId || (who.account !== account && !personOf(hub, who.account).machines.has(target))
+        ? {}
+        : {machine: target}),
       answer_only: false,
       local_only: false
     }

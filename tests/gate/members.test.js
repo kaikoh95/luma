@@ -50,7 +50,7 @@ test('every door entry outside the closed list is refused to a member with not_o
   const no = {code: 'not_owner', status: 403}
   await assert.rejects(member('made.up'), no)
   await assert.rejects(member('reconcile', {operation: 'op_1'}), no)
-  await assert.rejects(member('start', {action: 'tasks.run', input: {}}), no)
+  await assert.rejects(member('start', {action: 'files.write', input: {}}), no)
   await assert.rejects(member('start', {action: 'universe.read', input: {}}), no)
   // A body that names an account, a machine or a surface is refused.
   for (const name of ['account', 'machine', 'surface'])
@@ -111,18 +111,20 @@ test('a People grant allows exactly its actions on its device, and a revoked one
 
   w.grants = []
   assert.equal((await check(timer(machine))).code, 'scope_needed')
-  // Nothing of the owner: no machine run, no Universe, no setting, and nothing below a run of the member.
+  // Nothing of the owner: with no machine ticked no machine run, and never a Universe or a setting.
   const rights = w.access.rights(w.view, member)
   for (const action of ['tasks.run', 'universe.read', 'files.write', 'web.read'])
     assert.equal(rights.actions.has(action), false)
-  assert.equal(w.access.rights(w.view, {...member, kind: 'run', id: 'run_1'}).scopes.size, 0)
+  // A run of the member has exactly what the member has.
+  assert.deepEqual(w.access.rights(w.view, {...member, kind: 'run', id: 'run_1'}), rights)
   assert.equal(w.access.may(member, 'answer'), true)
   assert.equal(w.access.may(member, 'configure'), false)
 })
 
-test("a member's turn goes to a local model and never to a connected one, a program or a paired computer", async () => {
+test("a member's AI is what runs on a ticked machine, and no other", async () => {
   const {w, member} = await memberWorld()
-  // The route of a turn is chosen with the rights that the gate answered for its requester.
+  const held = {on: true, level: 'off', legacy: false, grants: [], hosts: [other]}
+  w.access.people(of => (of === MEMBER ? held : null))
   const goes = (catalogue, requester = member) => {
     const chosen = w.routing.choose({
       purpose: 'reasoning-only',
@@ -134,10 +136,23 @@ test("a member's turn goes to a local model and never to a connected one, a prog
     })
     return chosen.ok ? chosen.route.id : chosen.reason
   }
+  for (const type of ['local', 'cli', 'api']) assert.equal(goes([route({type, host: other})]), 'route_1')
+  assert.equal(goes([route({type: 'local'})]), 'member')
+  assert.equal(w.access.rights(w.view, member).actions.has('tasks.run'), true)
+
+  // Unticked at once, and the owner goes on using the machine.
+  held.hosts = []
+  assert.equal(goes([route({type: 'cli', host: other})]), 'member')
+  assert.equal(w.access.rights(w.view, member).actions.has('tasks.run'), false)
+  assert.equal(goes([route({type: 'cli', host: other})], w.owner), 'route_1')
+
+  // A member from before invitations keeps a local model of this computer alone.
+  held.legacy = true
   assert.equal(goes([route({type: 'local'})]), 'route_1')
   assert.equal(goes([route({type: 'cli'})]), 'member')
   assert.equal(goes([route({type: 'local', host: other})]), 'member')
-  assert.equal(goes([route({type: 'api'})]), 'member')
-  // The owner's own turn is as before.
-  assert.equal(goes([route({type: 'cli'})], w.owner), 'route_1')
+
+  held.on = false
+  assert.equal(goes([route({type: 'local'})]), 'member')
+  assert.equal(w.access.rights(w.view, member).scopes.size, 0)
 })

@@ -221,6 +221,7 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
   const memberRights = (view, account) => {
     const rights = nothing(registry.revision)
     const held = grants(account)
+    rights.models = {hosts: new Set(), local: null}
     if (held && !held.on) return rights
     for (const [scope, actions] of Object.entries(MEMBER)) {
       rights.scopes.add(scope)
@@ -237,7 +238,19 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     }
     rights.targets.set(LENT, new Set(rights.devices.keys()))
     // A member from before invitations keeps a local model of this computer. A tick gives every AI of that machine.
-    rights.models = {hosts: new Set(), local: !held || held.legacy ? machineId : null}
+    const hosts = new Set(held?.hosts ?? [])
+    rights.models = {hosts, local: !held || held.legacy ? machineId : null}
+    const run = hosts.size ? registry.action('tasks.run') : null
+    if (run) {
+      rights.scopes.add(run.scope)
+      rights.actions.add(run.id)
+      rights.targets.set(run.scope, new Set(hosts))
+      // A chat and a task may name a ticked machine, and no other.
+      for (const host of hosts) {
+        const lent = rights.devices.get(host) ?? new Set()
+        rights.devices.set(host, lent.add(run.id).add('luma.ask'))
+      }
+    }
     return rights
   }
 
@@ -323,10 +336,8 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
     }
     const {standing} = from.account
     if (standing === 'owner') return ownerRights()
-    // A run of a member hands its rights to nothing below it.
-    return standing === 'member' && from.kind !== 'run'
-      ? memberRights(view, from.account.id)
-      : nothing(registry.revision)
+    // A member's run has exactly what the member has.
+    return standing === 'member' ? memberRights(view, from.account.id) : nothing(registry.revision)
   }
 
   // The machine's union: every active connection of one OS user on one machine. A hosted one has no machine.

@@ -468,7 +468,7 @@ export class Hub {
     // Its goals and schedules are kept as tombstones, and nothing starts them.
     if(way) told.push(way.forget(this,id))
     // What this browser kept of the owner's notes goes with it.
-    if(device.accountId!=='owner') told.push(this.adapters?.notes?.drop(this,[id+':owner']))
+    if(device.accountId!=='owner') told.push(this.adapters?.notes?.drop?.(this,[id+':owner']))
     for (const job of this.data.jobs) {
       if (involved(job,id) && job.status==='pending') Object.assign(job,{status:'cancelled',result:'Device unpaired.'})
     }

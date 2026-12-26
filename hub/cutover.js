@@ -52,7 +52,7 @@ const refused = (code, status) => Object.assign(Error(code), {code, status})
 
 // A name that is not listed, a new one too, is not the member's. A device action is judged at the gate.
 const memberEntries = ['describe', 'inspect', 'start', 'steer', 'continue', 'stop', 'pause', 'withdraw', 'answer']
-const memberStarts = ['luma.ask', 'notes.save', 'notes.draft.new', 'notes.draft.change']
+const memberStarts = ['luma.ask', 'tasks.run', 'notes.save', 'notes.draft.new', 'notes.draft.change']
 const memberDoors = [
   'chats.list',
   'chats.page',
@@ -87,6 +87,10 @@ const memberDoors = [
   'workflows.recordings',
   'workflows.schedules',
   'clipboard.page',
+  // Cut to the machines that are ticked for them; a choice is for an own chat (hub/provider-doors.js).
+  'providers.list',
+  'providers.models',
+  'providers.choose',
   'providers.usage',
   'providers.sessions',
   'providers.session'

@@ -154,7 +154,7 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
     if (pinned && !routes.changed(known, {id: pinned.route, revision: pinned.revision}).same)
       return {ok: false, code: 'stale_revision', reason: null}
     // The pin holds no effort and no mode. They are those of the card that was pressed, and are stored nowhere else.
-    const size = routes.size(view, {input, requester})
+    const size = routes.size(view, {input, requester, rights})
     if (size.ok === false) return {ok: false, code: size.code, reason: null}
     const opened = view.run(run)
     const card = pinned && opened && view.answered(opened.operation, ['start'])
@@ -638,9 +638,9 @@ export function createTurns({context, routes, limits, models, catalogue, newId, 
             return end('done', null, {reply: id, changes: [change]})
           }
           // A task that names no mode takes the person's choice, here so that the gate and its card name it too. Never
-          // for a connection or for another account.
+          // for a connection.
           const mode =
-            action === 'tasks.run' && given.mode === undefined && owners && RUN.requester.account.standing === 'owner'
+            action === 'tasks.run' && given.mode === undefined && owners
               ? runMode(view(), RUN.id, {
                   ...given,
                   otherwise: ownFull(view(), {

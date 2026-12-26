@@ -529,14 +529,17 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
   })
 
   const more = {
-    machine: named('machine', (requester, host) =>
-      requester.account?.standing === 'owner'
-        ? base.catalogue.list().flatMap(id => {
-            const found = base.catalogue.machine(id)
-            return found?.account === host.inside.account ? [{id, name: found.name, at: found.seenAt}] : []
-          })
-        : []
-    )
+    // A member may name the machines that are ticked for them.
+    machine: named('machine', (requester, host) => {
+      const owner = requester.account?.standing === 'owner'
+      const lent = owner ? null : host.parts.access.models(requester.account?.id).hosts
+      return base.catalogue.list().flatMap(id => {
+        const found = base.catalogue.machine(id)
+        return found?.account === host.inside.account && (owner || lent.has(id))
+          ? [{id, name: found.name, at: found.seenAt}]
+          : []
+      })
+    })
   }
 
   /** @param {any} given */

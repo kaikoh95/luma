@@ -369,7 +369,13 @@ export function createGate(parts) {
           ? named.has(machine)
           : rights.providers === 'all' || [...rights.providers].some(pair => pair.startsWith(machine + '/')))
       if (!granted) no('target_not_granted', '4')
-      if (typeof provider === 'string' && rights.providers !== 'all' && !rights.providers.has(machine + '/' + provider))
+      // A ticked machine gives every AI that runs on it.
+      if (
+        typeof provider === 'string' &&
+        rights.providers !== 'all' &&
+        !rights.models?.hosts.has(machine) &&
+        !rights.providers.has(machine + '/' + provider)
+      )
         no('target_not_granted', '4')
       if (leftOut(view, runId, opening, machine)) no('target_not_granted', '4')
     }

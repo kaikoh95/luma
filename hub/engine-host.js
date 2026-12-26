@@ -256,7 +256,8 @@ export async function startHost({
     const ownFull = (parts.ownFull = createOwnFull({
       catalogue: ports.catalogue,
       proven: ports.ownDevice,
-      oldLinks: ports.oldLinks
+      oldLinks: ports.oldLinks,
+      lent: (account, machine) => access.models(account).hosts.has(machine)
     }))
     parts.context = made.context({
       isolation,
