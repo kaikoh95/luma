@@ -99,6 +99,10 @@ export const ofSchedule = (view, runId) =>
 /** Whether this run, or one that it stands in, works from words that a connected program drafted. */
 export const ofDraft = (view, runId) => chain(view, runId, run => !!run.draftedBy)
 
+// What another person asks for of the owner's (hub/cutover.js names the channel so) counts as a stranger's: its steps
+// keep their cards.
+export const forAnother = ref => ref?.kind === 'web' && ref.id?.endsWith(':owner') === true
+
 /**
  * The full mode of a program for a run that is the owner's own and was started from their own device, where that
  * program on that computer lists it; else null. So a member, a guest, a connected program, a paired device that does
@@ -120,6 +124,7 @@ export function createOwnFull({catalogue, proven = () => false, oldLinks = () =>
     const theirs = ref =>
       !!ref &&
       !fromConnection(ref) &&
+      !forAnother(ref) &&
       (ref.kind !== 'device' || proven(ref.id) === true) &&
       (ref.kind !== 'schedule' || theirs(view.row('schedules', ref.id)?.body.requester))
     const made = id => {
@@ -164,6 +169,7 @@ export function createOwnFull({catalogue, proven = () => false, oldLinks = () =>
   const stranger = (view, {requester = null, runId = null}) => {
     const far = ref =>
       (ref?.kind === 'device' && proven(ref.id) !== true) ||
+      forAnother(ref) ||
       (ref?.kind === 'schedule' && far(view.row('schedules', ref.id)?.body.requester))
     if (requester?.account.standing === 'owner' && far(requester)) return true
     return chain(view, runId, run => {

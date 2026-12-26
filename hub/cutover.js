@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {chmod, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {PassThrough} from 'node:stream'
-import {rights as peopleRights} from './people.js'
+import {allows as peopleAllow, borrowed, rights as peopleRights} from './people.js'
 
 export const classes = Object.freeze([
   'references',
@@ -542,7 +542,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const parsed = body => {
     if (
       !isObject(body) ||
-      Object.keys(body).length !== 2 ||
+      Object.keys(body).length !== (Object.hasOwn(body, 'of') ? 3 : 2) ||
+      (Object.hasOwn(body, 'of') && body.of !== 'owner') ||
       !Object.hasOwn(body, 'entry') ||
       !Object.hasOwn(body, 'input') ||
       // Without the files that name the entries, any name is answered as offline.
@@ -554,10 +555,16 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
 
   const door = Object.freeze({
     async handle({surface, peer = null, body, signal}) {
-      const {entry, input} = parsed(body)
-      if (peer?.account !== undefined && !memberMay({entry, input})) throw refused('not_owner', 403)
+      const {entry, input, of} = parsed(body)
+      const borrows = of !== undefined
+      // The owner's things are a list of their own, for a member who was given them (hub/people.js).
+      if (borrows) {
+        if (surface !== 'portal' || !peer?.account || !made?.hub || !peopleAllow(made.hub, peer.account, entry, input))
+          throw refused('not_owner', 403)
+      } else if (peer?.account !== undefined && !memberMay({entry, input})) throw refused('not_owner', 403)
       if (!host) return {result: offline()}
-      const channel = channelOf(host, surface, peer)
+      // A notebook of its own, so that the two of one browser never share a copy.
+      const channel = channelOf(host, surface, borrows ? {id: peer.id + ':owner'} : peer)
       const own = !entries.includes(entry)
       const who = host.stamp(channel)
       if (!who.ok) {
@@ -566,7 +573,8 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
       }
       const {requester} = who
       const ends = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
-      if (!own) return {result: await host.contract[entry]({channel, requester, input, signal: ends})}
+      const told = value => (borrows ? borrowed(value) : value)
+      if (!own) return {result: told(await host.contract[entry]({channel, requester, input, signal: ends}))}
       const ran = await doors[entry].run({
         view: host.view,
         host,
@@ -577,7 +585,7 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
         signal: ends
       })
       const {through} = doors[entry]
-      return {value: Object.hasOwn(takes, through) ? await append(through, channel, requester, ran) : ran}
+      return {value: told(Object.hasOwn(takes, through) ? await append(through, channel, requester, ran) : ran)}
     },
     // They decide the relay's handling and nothing about rights. hub/cloud.js puts its self+':' before a lane.
     traits(body) {

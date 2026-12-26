@@ -2,6 +2,7 @@
 import {randomBytes} from 'node:crypto'
 import {newId as identityId} from './engine-identity.js'
 import {sendsAs} from './engine-routes.js'
+import {shares} from './people.js'
 import {homeOf} from './universe-home.js'
 import {askedUniverse, takes, toldWith} from './universe-lists.js'
 import {createUploads} from './workspace-uploads.js'
@@ -53,8 +54,15 @@ const authored = (channel, row) =>
   channel.account.standing === 'member'
     ? row.author?.kind === 'member' && row.author.id === channel.account.id
     : row.author?.kind !== 'member'
+// Another person who asks for the owner's notes (hub/cutover.js names the channel so).
+const borrowing = channel => channel.via === 'portal' && channel.handle?.endsWith(':owner') === true
 const readable = (channel, row) =>
-  !!row && ours(channel, row) && authored(channel, row) && !(channel.via === 'portal' && row.withheld !== false)
+  !!row &&
+  ours(channel, row) &&
+  authored(channel, row) &&
+  !(channel.via === 'portal' && row.withheld !== false) &&
+  // A file of a chat is no note's.
+  !(borrowing(channel) && row.body?.chat)
 const active = (view, channel, device) => {
   const replica = device === null ? null : view.row('replicas', device)
   return replica?.state === 'active' && ours(channel, replica)
@@ -380,6 +388,7 @@ function submitOf(parts) {
       }
       if (!isObject(edit) || edit.operation !== operation) throw invalid()
     }
+    if (borrowing(channel) && shares(edit)) return {ok: false, code: 'not_found'}
     // A row that this surface may not read gives no sign of its texts.
     const row = isId(edit.id) ? view.row('notes', edit.id) : null
     if (row && !readable(channel, row)) return {ok: false, code: 'not_found'}
@@ -432,6 +441,8 @@ function entry(name, {read = false, long = false, lane = () => 'notes', needsDev
       const size = long === 'file' ? {entry: name, input} : input
       if (Buffer.byteLength(JSON.stringify(size)) > (long === 'file' ? fileBody : usualBody)) throw tooLarge()
       let device = deviceOf(channel, input)
+      if (borrowing(channel) && (input.chat !== undefined || input.upload !== undefined) && chatUpload(given))
+        throw refused('not_owner', 403)
       if (device === null && chats && chatUpload(given)) device = 'chat'
       if (needsDevice && device === null) throw invalid()
       // What runs gets the host with the workspace and the uploads of this account. parts keys on the host itself.

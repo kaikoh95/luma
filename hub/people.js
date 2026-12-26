@@ -19,6 +19,60 @@ const coded = (status, code, message = code) => Object.assign(new Problem(status
 const waits = account => !!account.invite && account.invite.expires > Date.now()
 export const unjoined = account => !!account.invite && !account.joined
 
+// Another person asks for the owner's things with of:'owner'. Nothing that is not listed here.
+const READS = new Set(
+  [
+    ['notes', 'enrol feed acknowledge heads open file manifest'],
+    ['workflows', 'list read run schedules goals slots'],
+    ['knowledge', 'list']
+  ].flatMap(([area, names]) => names.split(' ').map(name => area + '.' + name))
+)
+const READ_STARTS = new Set(['universe.search', 'universe.read'])
+const WRITES = new Set('submit part begin piece finish choose status'.split(' ').map(name => 'notes.' + name))
+// The ops of the two actions that change a schedule or a goal. None of them lets one run.
+const CHANGES = {
+  'workflows.save': null,
+  'schedules.change': new Set(['create', 'edit', 'remove', 'skip', 'unskip']),
+  'goals.change': new Set(['create', 'edit', 'stop', 'accept', 'cancel', 'remove'])
+}
+const START = new Set(['action', 'input', 'key'])
+
+export function allows(hub, id, entry, input) {
+  if (id === 'owner') return false
+  const {on, level} = of(hub, id)
+  if (!on || (level !== 'view' && level !== 'edit') || !input || typeof input !== 'object') return false
+  if (READS.has(entry)) return true
+  const edits = level === 'edit'
+  if (WRITES.has(entry)) return edits && input.chat === undefined && !shares(input.edit)
+  if (entry !== 'start' || Object.keys(input).some(name => !START.has(name))) return false
+  if (READ_STARTS.has(input.action)) return true
+  if (!edits || !Object.hasOwn(CHANGES, input.action) || !input.input || typeof input.input !== 'object') return false
+  const ops = CHANGES[input.action]
+  if (!ops) return input.input.draft === undefined
+  // A goal or schedule that names a chat or its file would hand that chat to a run.
+  const chats = input.input.references?.some(one => one?.kind === 'chat' || one?.kind === 'file')
+  return ops.has(input.input.op) && !chats
+}
+
+/** Publishing a note shares it, which is the owner's to do. */
+export const shares = edit => ['publish', 'unpublish'].includes(edit?.change?.op)
+
+// An answer about the owner's things names no chat and holds no text of one.
+export function borrowed(value) {
+  if (Array.isArray(value))
+    return value.filter(one => one?.kind !== 'chat' && one?.kind !== 'file').map(one => borrowed(one))
+  if (!value || typeof value !== 'object') return value
+  const kept = {}
+  for (const [name, held] of Object.entries(value)) {
+    if (['chat', 'chatId', 'rest', 'classic', 'suggested'].includes(name)) continue
+    if (name === 'chats') kept[name] = Array.isArray(held) ? [] : 0
+    else if (name === 'can' && held && typeof held === 'object')
+      kept[name] = {...held, edit: false, remove: false, disconnect: false}
+    else kept[name] = borrowed(held)
+  }
+  return kept
+}
+
 /** What anyone may be told of an account. */
 export const named = ({id, role, name}) => ({id, role, name})
 

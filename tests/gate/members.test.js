@@ -20,15 +20,16 @@ test('every door entry outside the closed list is refused to a member with not_o
   })
   // The hub names this computer 'mac' in a share, and the gate knows it by the engine's own ID.
   const shares = [{deviceId: 'mac', accountId: MEMBER, capabilities: ['timer']}]
+  const accounts = /** @type {any[]} */ ([])
   const opened = await openEngine({
     dir,
-    made: {hub: {data: {accounts: [{id: MEMBER, role: 'member'}], devices: [], shares}}},
+    made: {hub: {data: {accounts, devices: [], shares}}},
     engine: {
       classes: {},
       account,
       workspace: 'ws_1',
       program: 'test',
-      doors: {'chats.list': says('list'), 'made.up': says('new')},
+      doors: {'chats.list': says('list'), 'made.up': says('new'), 'notes.heads': says('heads')},
       ports: {products: {}, clock: clock({at: 1_800_000_000_000}), random: random('members')},
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)})
     }
@@ -41,6 +42,21 @@ test('every door entry outside the closed list is refused to a member with not_o
       opened.door.handle({surface: 'portal', peer, body: {entry, input, ...more}})
   const member = as({id: WEB, account: MEMBER}),
     owner = as({id: 'web_owner'})
+
+  // With of:'owner' a member who was given the owner's notes runs on the owner's channel, in a notebook of their own.
+  const record = /** @type {any} */ ({id: MEMBER, role: 'member'})
+  const borrows = () => member('notes.heads', {}, {of: 'owner'})
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  accounts.push(record)
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  record.access = {on: true, level: 'view'}
+  assert.deepEqual((await borrows()).value.account, {id: account, standing: 'owner'})
+  await assert.rejects(owner('notes.heads', {}, {of: 'owner'}), {code: 'not_owner'})
+  await assert.rejects(member('chats.list', {}, {of: 'owner'}), {code: 'not_owner'})
+  await assert.rejects(member('notes.heads', {}, {of: 'kim'}), {code: 'invalid_input'})
+  record.access.level = 'off'
+  await assert.rejects(borrows(), {code: 'not_owner'})
+  delete record.access
 
   // The door names the member from its pairing, and an entry of the list runs under that account.
   assert.deepEqual((await member('chats.list')).value.account, {id: MEMBER, standing: 'member'})

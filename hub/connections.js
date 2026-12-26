@@ -251,6 +251,19 @@ export function createAccess({clock, registry, authority, bridge, machineId = nu
         rights.devices.set(host, lent.add(run.id).add('luma.ask'))
       }
     }
+    // The owner's notes, Universes and workflows, for the tools of a turn. Changing them goes through the door alone.
+    if (held?.level === 'view' || held?.level === 'edit') {
+      rights.shared = held.owner
+      for (const id of ['universe.search', 'universe.read', 'goals.list', 'schedules.list']) {
+        const row = registry.action(id)
+        if (!row) continue
+        rights.scopes.add(row.scope)
+        rights.actions.add(id)
+        rights.targets.set(row.scope, 'all')
+      }
+      rights.universes = 'all'
+      rights.automations = 'all'
+    }
     return rights
   }
 

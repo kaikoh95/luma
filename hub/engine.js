@@ -23,7 +23,7 @@ import {
 } from './engine-contract.js'
 import {canonical, keyed, operationId, sha} from './engine-identity.js'
 import {restriction} from './engine-isolation.js'
-import {askOn, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
+import {askOn, forAnother, ofDraft, ofSchedule, ownMode, runMode} from './engine-levels.js'
 import {openingHome} from './universe-home.js'
 import {inReach} from './universe-reach.js'
 import {fullMode, markOf, ofConnection} from './step-marks.js'
@@ -1232,8 +1232,9 @@ export function createEngine({ports, parts}) {
       needsApprover: !!approver,
       approver,
       // A workflow keeps that such a device saved it (hub/step-marks.js).
-      ...(row.id === 'workflows.save' &&
-        ownFull.stranger?.(at, {requester: by, runId: run}) === true && {unproven: true})
+      // A schedule or a goal that another person changed waits for the owner too.
+      ...(((row.id === 'workflows.save' && ownFull.stranger?.(at, {requester: by, runId: run}) === true) ||
+        (['schedules.change', 'goals.change'].includes(row.id) && forAnother(by))) && {unproven: true})
     }
     const made = found
       ? {ok: true, changes: []}
