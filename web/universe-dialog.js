@@ -439,7 +439,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
   // The copy names where it goes: another Universe of this graph, or one of the other graph.
   /** @param {any} entry @param {any[]} others the other Universes of this graph */
   async function copy(entry, others) {
-    const other = opened.runtime?.local ? 'Linked workspace' : 'This computer'
+    const other = opened.runtime?.local ? 'Linked workspace' : 'This machine'
     const destination = opened.destination ? await opened.destination() : null
     const open = !!destination?.unlocked()
     // Without the other graph the Universes of this one are still offered.
@@ -516,7 +516,7 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
       fill: it =>
         it.content.append(
           field('Move to', choice),
-          el('p', 'Its themes and lines stay behind. It reaches no computer that it was kept from.')
+          el('p', 'Its themes and lines stay behind. It reaches no machine that it was kept from.')
         ),
       async run() {
         const space = others.find(one => one.id === choice.value)
@@ -1001,12 +1001,12 @@ export function createUniverseDialogs({SHELL, opened, universe, mode, say, chang
         graph.machines.some((/** @type {any} */ row) => row.id === second && !row.former) &&
         (!graph.members || graph.members.includes(second))
       const actions = /** @type {any[]} */ ([])
-      if (!reading && usable) actions.push(['Add an entry for this computer', () => void draw('new-entry', second)])
+      if (!reading && usable) actions.push(['Add an entry for this machine', () => void draw('new-entry', second)])
       if (!reading && !joined && graph.layout?.[point]) actions.push(['Take off the map', () => void takeOff(point)])
       return {
         actions,
         title: machineName(graph, second),
-        sentence: 'One of your computers. The entries tied to it are used there.',
+        sentence: 'One of your machines. The entries tied to it are used there.',
         state: counted(tied, 'entry', 'entries')
       }
     }

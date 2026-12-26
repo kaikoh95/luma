@@ -22,7 +22,13 @@ export function updateLine({element, call, draft = () => false}) {
 
   function show() {
     element.hidden = !updating && !state?.version
-    const line = updating ? 'Updating…' : state?.failed ? FAILED : `Luma v${state?.version} is out`
+    const line = updating
+      ? 'Updating…'
+      : state?.failed
+        ? FAILED
+        : state?.version
+          ? `Luma v${state?.version} is out`
+          : ''
     if (text.textContent !== line) text.textContent = line
     button.hidden = updating
     clearTimeout(timer)

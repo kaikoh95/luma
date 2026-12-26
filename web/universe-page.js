@@ -40,7 +40,7 @@ function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHE
       option('Add theme','Sparkles',()=>fresh.open('new-theme',undefined,add)))
     const machines=availableMachines()
     if(machines.length){
-      palette.append(el('strong','Computers'))
+      palette.append(el('strong','Machines'))
       for(const device of machines) palette.append(option(device.name,'Laptop',()=>{
         const key='machine:'+device.id
         if(graph.layout?.[key] || graph.entries.some(e=>e.machine===device.id)) editMachine(device.id)
@@ -49,7 +49,7 @@ function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHE
     }
     const others=leftOut()
     if(others.length){
-      palette.append(el('strong','Add a computer to this Universe'))
+      palette.append(el('strong','Add a machine to this Universe'))
       for(const device of others) palette.append(option(device.name,'Laptop',()=>void join(device)))
     }
   }
@@ -58,7 +58,7 @@ function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHE
     if(!runtime?.local || !graph.members) return []
     return devices().filter(device=>!graph.members.includes(device.id))
   }
-  const askWider=lines=>window.LumaModal.confirm({title:'Use these on more computers?',action:'Allow',
+  const askWider=lines=>window.LumaModal.confirm({title:'Use these on more machines?',action:'Allow',
     fill:sheet=>{sheet.body.append(...lines.map(line=>el('p',line)))}})
   async function join(device){
     const ids=[...graph.members,device.id]
@@ -236,7 +236,7 @@ function universeView(host,given,{universe,workspaces=true,mode='edit',entry,SHE
           needsSync=true
           const card=el('section','',{class:'universe-setup'})
           card.append(el('h2','Connect the linked Universe'),
-            el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired computer.'),
+            el('p','Open Universes in your linked workspace. Once you unlock your Universe, it syncs to this paired machine.'),
             el('a','Open linked workspace',{class:'btn primary universe-setup-action',href:runtime.link,rel:'noopener noreferrer',target:'_blank','data-universe-portal':''}))
           main.replaceChildren(card)
         }

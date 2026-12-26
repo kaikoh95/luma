@@ -80,8 +80,8 @@ export function createMapLines({client, say, ask, changed, name}) {
   }
 
   return {
-    /** @param {unknown} from @param {unknown} to */
-    allowed: (from, to) => client.check({from, to}).ok === true,
+    /** @param {unknown} from @param {unknown} to @param {boolean} [arrow] */
+    allowed: (from, to, arrow) => client.check({from, to, arrow}).ok === true,
 
     // A new line. One that ends at a machine holds its other end to that machine.
     /** @param {{from: string, to: string, arrow?: boolean}} ends */

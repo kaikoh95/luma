@@ -86,7 +86,7 @@ export async function openNewUniverse(ports) {
   })
   if (computers.length > 1) {
     const fold = el('details')
-    fold.append(el('summary', 'Leave out a computer'), ...computers.map(one => one.label))
+    fold.append(el('summary', 'Leave out a machine'), ...computers.map(one => one.label))
     sheet.body.append(fold)
   }
 
@@ -118,7 +118,7 @@ export async function openNewUniverse(ports) {
     sheet.issue.textContent = !title
       ? 'Enter a Universe name.'
       : computers.length && !members.length
-        ? 'Choose at least one computer.'
+        ? 'Choose at least one machine.'
         : ''
     if (sheet.issue.textContent) return
     submit.disabled = true

@@ -7,6 +7,7 @@
 .universe-connections .universe-end.moving{pointer-events:none;fill:var(--orbit)}
 .universe-connections>path.universe-end-preview{stroke:var(--orbit);stroke-width:2;stroke-dasharray:4 4;opacity:.9}
 .universe-connections>path.moving{opacity:.25}
+.universe-drawing,.universe-drawing :is(.universe-node,.universe-cluster){cursor:crosshair}
 .universe-connections>path.universe-edge-hit:focus-visible{outline:none;stroke:var(--orbit);opacity:.3}
 /* Relations: plain lines without a head, under the pointer above the others. */
 .universe-relations{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}

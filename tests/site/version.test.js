@@ -33,7 +33,7 @@ test('every version marker has the one number of package.json', () => {
     'ios/Luma.xcodeproj/project.pbxproj': found('ios/Luma.xcodeproj/project.pbxproj', /MARKETING_VERSION = ([^;]+);/g),
     'ios/README.md': found('ios/README.md', /widget version \*\*([^*]+)\*\*/g)
   }
-  assert.equal(manifest.version, '1.2.0')
+  assert.equal(manifest.version, '1.2.1')
   for (const [name, values] of Object.entries(markers)) {
     for (const value of values) assert.equal(value, manifest.version, name)
   }

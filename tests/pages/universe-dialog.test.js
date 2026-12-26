@@ -561,7 +561,7 @@ test('copy to another Universe asks for the destination', async () => {
   const choice = labelled(question, 'Copy to')
   assert.deepEqual(
     choice.options.map(option => option.textContent),
-    ['Choose a Universe', 'Personal · This computer', 'Work · This computer']
+    ['Choose a Universe', 'Personal · This machine', 'Work · This machine']
   )
   assert.deepEqual(actions(question), ['Cancel', 'Copy'])
 
@@ -577,7 +577,7 @@ test('copy to another Universe asks for the destination', async () => {
   assert.equal(copied.original.name, 'plan.txt')
   assert.deepEqual((await other.document()).entries, [])
   assert.equal(sheets().length, 0)
-  assert.deepEqual(events, ['closed', 'say: Copied to This computer.'])
+  assert.deepEqual(events, ['closed', 'say: Copied to This machine.'])
 })
 
 test('by keyboard alone', async () => {

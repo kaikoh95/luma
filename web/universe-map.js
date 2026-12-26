@@ -990,7 +990,7 @@ export function universeMap({graph,node,editTheme,editEdge,editMachine,change,cr
     }
     schedule()
   }
-  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,rectOf,bring,move,zoomTo,manual(){auto=false},schedule,prompt,hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);unwatch();observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
+  return {board,controls,tools,view,restore,parts:{viewport,canvas,lines,positions,clusters,paths,offsets,body,rectOf,bring,move,zoomTo,manual(){auto=false},schedule,prompt,arrowEnd:'url(#'+marker+')',hold(value){drag=value;schedule()}},dispose(){document.removeEventListener('keydown',locate);unwatch();observer.disconnect();cancelAnimationFrame(motion);cancelAnimationFrame(frame)}}
 }
 
 export const styles=['/universe-map.css']
@@ -1214,12 +1214,34 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   function light(theme){
     for(const [id,cluster] of parts.clusters) cluster.classList.toggle('over',id===theme)
   }
-  function mark(id){
-    for(const [key,target] of parts.positions) target.classList.toggle('connecting',key===id || selected.has(key))
+  function mark(id,other){
+    for(const [key,target] of parts.positions) target.classList.toggle('connecting',key===id || key===other || selected.has(key))
+  }
+  // Where a line leaves or meets an item, in the pixels of the canvas, on the side that faces {x,y}.
+  function rim(id,x,y,gap){
+    const c=parts.canvas.getBoundingClientRect(),theme=id.startsWith('theme:')
+    const glyph=theme?null:parts.positions.get(id)?.firstElementChild?.getBoundingClientRect()
+    const r=glyph?.width?glyph:parts.rectOf(id)
+    const cx=r.left-c.left+r.width/2,cy=r.top-c.top+r.height/2,dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy)||1
+    const reach=(theme?Math.min(r.width/2/Math.abs(dx/d),r.height/2/Math.abs(dy/d)):Math.min(r.width,r.height)/2)+gap
+    return {x:cx+dx/d*reach,y:cy+dy/d*reach,cx,cy,inside:d<=reach}
+  }
+  // The new line from its start to the pointer, or to the item under it that it may join.
+  function aim(from,arrow,point){
+    const zoom=inner.view().zoom,over=nodeAt(point),to=over && over!==from && lines.allowed(from,over,arrow)?over:null
+    let x=point.x*zoom,y=point.y*zoom
+    if(to) ({cx:x,cy:y}=rim(to,x,y,0))
+    const start=rim(from,x,y,4),end=to?rim(to,start.cx,start.cy,6):{x,y}
+    mark(from,to)
+    if(arrow) preview.setAttribute('marker-end',parts.arrowEnd)
+    else preview.removeAttribute('marker-end')
+    if(start.inside) preview.removeAttribute('d')
+    else preview.setAttribute('d','M '+start.x+' '+start.y+' L '+end.x+' '+end.y)
   }
 
   // Called at the press: it changes nothing that a person sees.
   function begin({kind,id,end},from){
+    if(edit && picking && !picking.row && kind==='node' && !lineless(id,picking.arrow)) return {type:'draw',key:id,arrow:picking.arrow}
     // A finger on a built-in part, or on what opens something, moves the map.
     if(finger && (kind==='press' || kind==='node' && ['intelligence','system',...BUILTINS].includes(id))) return {type:'pan',from}
     if(!edit || kind==='press') return null
@@ -1254,6 +1276,11 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       return pan({dx:(point.x-session.from.x)*zoom,dy:(point.y-session.from.y)*zoom})
     }
     if(session.type==='end') return moveEnd(session,point)
+    if(session.type==='draw'){
+      if(!session.told) tell(ending(session.arrow))
+      session.told=true
+      return aim(session.key,session.arrow,point)
+    }
     const dx=point.x-session.from.x,dy=point.y-session.from.y
     if(session.type==='bend'){
       session.value=[session.bend[0]+dx,session.bend[1]+dy]
@@ -1292,7 +1319,9 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     parts.hold(undefined)
     light(null)
     mark(null)
+    if(session.type==='draw') preview.removeAttribute('d')
     if(session.type==='end'){
+      preview.removeAttribute('marker-end')
       preview.removeAttribute('d')
       session.row.line.classList.remove('moving')
       for(const handle of ends) handle.classList.remove('moving')
@@ -1318,10 +1347,16 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   }
   function commit(session,point){
     move(session,point)
-    const to=session.type==='end'?nodeAt(point):null
+    const to=session.type==='end' || session.type==='draw'?nodeAt(point):null
     const over=session.type==='node' && !BUILTINS.includes(session.key)?themeAt(point,session.entry?null:session.target):null
     still(session)
     if(session.type==='pan') settle()
+    else if(session.type==='draw'){
+      picking={from:null,arrow:session.arrow}
+      pick(session.key)
+      if(to && to!==session.key) pick(to)
+      settle()
+    }
     else if(session.type==='bend'){
       const id=session.row.edge.id,bend=session.value
       write(data=>{
@@ -1398,23 +1433,38 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
   function stopPicking(){
     picking=null
     for(const tool of [arrowTool,lineTool]) tool.setAttribute('aria-pressed','false')
+    preview?.removeAttribute('d')
+    parts?.viewport.classList.remove('universe-drawing')
     mark(null)
   }
+  // What no line can start at.
+  const lineless=(id,arrow)=>id==='system' || BUILTINS.includes(id) || arrow && id.startsWith('machine:')
+  const ending=arrow=>'Choose where the '+(arrow?'arrow':'line')+' ends.'
   function pick(id){
     const {row,end,from,arrow}=picking
     if(row){
       stopPicking()
       dropEnd(row,end,id)
     }else if(!from){
+      if(lineless(id,arrow)){
+        tell(client.check({from:id,to:'intelligence',arrow}).says)
+        return
+      }
       picking.from=id
       mark(id)
-      tell('Choose where the '+(picking.arrow?'arrow':'line')+' ends.')
+      tell(ending(arrow))
     }else{
+      const shape=preview.getAttribute('d')
       stopPicking()
       const there=arrow && rows.find(one=>one.edge?.kind==='arrow' && one.edge.from===from && one.edge.to===id)
       // As today, an arrow that is there already is opened and not drawn twice.
       if(there) open('line',there.edge.id)
-      else if(from!==id) asked(()=>lines.add({from,to:id,arrow}))
+      else if(from!==id){
+        // It stays until the map is drawn with the real one.
+        const drawing=preview
+        if(shape) drawing.setAttribute('d',shape)
+        asked(()=>lines.add({from,to:id,arrow})).then(done=>{if(!done && !picking) drawing.removeAttribute('d')})
+      }
     }
   }
   function removeChosen(){
@@ -1467,7 +1517,10 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
     const arrow=tool===arrowTool
     const on=!picking || !!picking.arrow!==arrow
     stopPicking()
-    if(on) picking={from:null,arrow}
+    if(on){
+      picking={from:null,arrow}
+      parts.viewport.classList.add('universe-drawing')
+    }
     tool.setAttribute('aria-pressed',String(on))
     tell(!on?'':arrow?'Choose where the arrow starts.':'Choose where the line starts, then where it ends.')
   }
@@ -1575,6 +1628,11 @@ export function createUniverseMap({host,client,mode,devices=()=>[],open,say,ask,
       const target=targetOf(event.target)
       if(target) act(target,event)
     },true)
+    parts.viewport.addEventListener('pointermove',event=>{
+      if(!picking?.from || event.pointerType==='touch' || gestures.active()!=='none') return
+      const c=parts.canvas.getBoundingClientRect(),zoom=inner.view().zoom
+      aim(picking.from,picking.arrow,{x:(event.clientX-c.left)/zoom,y:(event.clientY-c.top)/zoom})
+    })
     inner.board.addEventListener('keydown',event=>{
       if(event.key==='Escape' && picking){
         stopPicking()

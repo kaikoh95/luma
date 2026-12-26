@@ -284,7 +284,7 @@ export function mount(host, SHELL, seed, parts = {}) {
     waiting = {item, entry}
     holder.replaceChildren()
     say(
-      'Luma cannot open the Universe on your computer right now. Check that the computer is awake and online. ',
+      'Luma cannot open the Universe on your machine right now. Check that the machine is awake and online. ',
       button('', 'Try again', () => open(item, entry)),
       linked
         ? button('', 'Open linked workspace Universe', () =>

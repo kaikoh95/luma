@@ -658,6 +658,36 @@ test('line edits on the map: the Line tool adds a line, a bend is one edit, and 
   assert.equal((await on.stored()).edges.length, 3)
 })
 
+test('a new arrow is shown from its start to the pointer before it ends, and a finger draws it in one drag', async () => {
+  const on = await mount()
+  const preview = () => on.host.all().find(node => has(node, 'universe-end-preview'))
+  const from = on.centre(on.item(ids.a))
+  on.control('Arrow').onclick()
+  on.tap(from, 'mouse')
+  assert.ok(!preview().getAttribute('d'))
+  on.send('pointermove', {...by(from, 90, 70), kind: 'mouse'})
+  assert.match(preview().getAttribute('d'), /^M .+ L /)
+  assert.match(preview().getAttribute('marker-end'), /^url/)
+  assert.equal(on.count('write'), 0)
+  on.control('Arrow').onclick()
+  assert.ok(!preview().getAttribute('d'))
+
+  // System takes no line: that is said at the start.
+  on.control('Arrow').onclick()
+  on.tap(on.centre(on.item('system')), 'mouse')
+  assert.match(on.said().at(-1), /^System is/)
+  assert.ok(!has(on.item('system'), 'connecting'))
+  on.control('Arrow').onclick()
+
+  on.control('Line').onclick()
+  const place = on.item(ids.a).style.translate
+  await on.drawn(() => on.drag(from, on.centre(on.item(ids.d))))
+  assert.ok((await on.stored()).edges.some(edge => edge.from === ids.a && edge.to === ids.d && edge.kind === 'line'))
+  assert.equal(on.item(ids.a).style.translate, place)
+  assert.ok(!preview().getAttribute('d'))
+  assert.equal(on.count('write'), 1)
+})
+
 test('in View a drag of an entry pans and writes nothing, there is no tool and no grip, and a tap opens', async () => {
   const on = await mount(graphOf(), {mode: 'view'})
   assert.equal(on.control('Line'), undefined)

@@ -39,7 +39,7 @@ export async function changeMembers({client, members, name, ask, more}) {
         '“' +
         one.title +
         '” can then also be used on ' +
-        listed(one.added.map(id => (id === '*' ? 'every computer' : name(id)))) +
+        listed(one.added.map(id => (id === '*' ? 'every machine' : name(id)))) +
         '.'
     )
     if (!(await ask(lines))) return false
@@ -151,8 +151,8 @@ export function universeSettings(page) {
   function membership(members) {
     const group = el('fieldset', '', {class: 'universe-members'})
     group.append(
-      el('legend', 'Computers'),
-      el('small', 'With all of them ticked, computers that you add later are in this Universe too.')
+      el('legend', 'Machines'),
+      el('small', 'With all of them ticked, machines that you add later are in this Universe too.')
     )
     const choices = devices().map(device => {
       const box = el('input', '', {type: 'checkbox'})
