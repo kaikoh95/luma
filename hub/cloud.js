@@ -661,6 +661,8 @@ export class CloudTasks {
       // Only the relay op and the op in the box together make a carried call.
       const classed=!!this.carried && !!peer && (task.class==='connector' || msg.op==='connector')
       const carriedCall=classed && task.class==='connector' && msg.op==='connector'
+      // Said first, so that no other no stands in its place: the page tells the person that their access is off.
+      if(peer && peer.accountId!=='owner' && !personOf(hub,peer.accountId).on) throw coded(403,'access_off')
       if(msg.op==='engine' && peer){
         if(!this.engine) throw coded(404,'engine_off')
         if(!this.engineOwner(peer.id) && !this.engineMember(peer.id)) throw coded(403,'not_owner')
