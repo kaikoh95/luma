@@ -124,7 +124,17 @@ async function notesEngine(t, dir, hub) {
       program: 'test',
       ports: {products: createProducts({kinds: []}), clock, random: random('invite-whole')},
       secrets: hostSecrets({dir, wrapKey: random('wrap')(32)}),
-      doors: createNotesDoors({now: clock.now})
+      doors: {
+        ...createNotesDoors({now: clock.now}),
+        // It answers who it was asked as.
+        'providers.list': {
+          read: true,
+          through: null,
+          lane: () => null,
+          long: false,
+          run: async ({requester}) => ({account: requester.account.id, standing: requester.account.standing})
+        }
+      }
     }
   })
   assert.equal(engine.fault, null)
@@ -295,6 +305,9 @@ test('a person is invited by email, joins with that address alone and holds what
     heads.items.map(one => one.line),
     ['Buy bread']
   )
+  // The machine picker beside the owner's things is answered as the person, not as the owner.
+  const picker = (await ask('engine', {entry: 'providers.list', input: {}, of: 'owner'})).value
+  assert.deepEqual(picker, {account: state.account.id, standing: 'member'})
 
   const {id} = coordinator.hub.data.accounts.find(one => one.email === 'person-2@example.com')
   await coordinator.people.handle({op: 'access', id, level: 'off'})

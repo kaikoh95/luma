@@ -554,13 +554,15 @@ export async function openEngine({dir, engine, made, log = () => {}}) {
   const door = Object.freeze({
     async handle({surface, peer = null, body, signal}) {
       const {entry, input: said, of} = parsed(body)
-      const borrows = of !== undefined
+      const asks = of !== undefined
       // The owner's things are a list of their own, for a member who was given them (hub/people.js).
-      if (borrows) {
+      if (asks) {
         if (surface !== 'portal' || !peer?.account || !made?.hub || !peopleAllow(made.hub, peer.account, entry, said))
           throw refused('not_owner', 403)
       } else if (peer?.account !== undefined && !memberMay({entry, input: said})) throw refused('not_owner', 403)
       if (!host) return {result: offline()}
+      // The machines and AI that they may pick are their own answer, never the owner's.
+      const borrows = asks && entry !== 'providers.list'
       // A notebook of its own, so that the two of one browser never share a copy. The page names the pairing it has.
       const input = borrows && said?.device === peer.id ? {...said, device: peer.id + ':owner'} : said
       const channel = channelOf(host, surface, borrows ? {id: peer.id + ':owner'} : peer)
