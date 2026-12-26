@@ -16,7 +16,7 @@ const asset = {
 const release = {tag_name: 'v999.0.0', draft: false, prerelease: false, assets: [asset]}
 
 // An updater for an app in a temporary folder. Nothing runs and nothing is asked of the network.
-async function updater(t, {download, verifies = true, view} = {}) {
+async function updater(t, {download, verifies = true, view, busy} = {}) {
   const folder = tempFolder(t)
   const root = join(folder, 'Luma.app/Contents/Resources')
   const dir = join(folder, 'profile')
@@ -31,6 +31,7 @@ async function updater(t, {download, verifies = true, view} = {}) {
     dir,
     port: 1,
     view,
+    busy,
     system: {platform: 'darwin', arch: 'arm64', env: {LUMA_MAC: '1'}, root},
     fetcher: async url => {
       fetched.push(url)
@@ -131,8 +132,30 @@ test('while something runs, an update needs the word to stop it', async t => {
   assert.equal(made.quit(), true)
 })
 
+test("the coordinator's word is checked against a new look, and work of the coordinator counts as running", async t => {
+  let working = true
+  const {made, fetched} = await updater(t, {busy: () => working})
+  assert.deepEqual(made.told(), {
+    version: made.told().version,
+    can: true,
+    running: true,
+    updating: false,
+    failed: false
+  })
+  await assert.rejects(made.asked({version: '998.0.0', stop: true}), {code: 'update_not_offered'})
+  assert.equal(fetched.length, 2)
+  await assert.rejects(made.asked({version: '999.0.0'}), {code: 'luma_running'})
+  working = false
+  made.watch(null, () => true)
+  assert.equal(made.told().running, true)
+  made.watch(null, () => false)
+  await made.asked({version: '999.0.0'})
+  await ended(made)
+  assert.equal(made.quit(), true)
+})
+
 test('the doors take the owner in the app and the portal, and no member or connected program', async () => {
-  const doors = updateDoors({fresh: async () => 'state', update: () => 'started'})
+  const doors = updateDoors({fresh: async () => 'state', update: () => 'started'}, {ask: () => 'asked'})
   const owner = {kind: 'device', origin: 'none', account: {standing: 'owner'}}
   const member = {...owner, account: {standing: 'member'}}
   const connection = {...owner, kind: 'connection'}
@@ -147,6 +170,9 @@ test('the doors take the owner in the app and the portal, and no member or conne
     }
     await assert.rejects(ask('mcp', owner), {code: 'not_owner'})
   }
+  const other = requester => doors['update.start'].run({channel: {via: 'app'}, requester, input: {machine: 'm1'}})
+  assert.equal(await other(owner), 'asked')
+  for (const requester of [member, connection]) await assert.rejects(other(requester), {code: 'not_owner'})
 })
 
 test('no action of the registry starts an update, so no AI and no schedule has it', () => {

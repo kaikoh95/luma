@@ -1,7 +1,6 @@
 import {releaseTag,repository} from './release.js'
 import icons from './icons.js'
 import {sheets} from './loading-shell.js'
-import {updateLine} from './self-update.js'
 
 // Invoke the same controls as a pointer, so draft, dialog, and handoff
 // protections apply equally to native menu shortcuts and browser shortcuts.
@@ -606,20 +605,27 @@ export function phoneSummary(device){
     model?model+' available in Chat settings.':device.shared?'Shared actions only.':'Luma uses the coordinator for reasoning.'
   return [device.capabilities.map(action=>names[action]).filter(Boolean).join(' · '),hint].filter(Boolean).join(' — ')
 }
-export function sidebarMachine(device){
+export function sidebarMachine(device,row){
   const button=document.createElement('button')
   const name=(device.shared?device.accountName+' · ':'')+device.name
   const status=device.online?'Online':'Offline'
   button.type='button'
   button.className='machine-choice'
   button.dataset.id=device.id
-  button.title=name+' · '+status
+  const behind=device.online && row?.luma?.behind
+  button.title=name+' · '+status+(behind?' · Update available':'')
   button.setAttribute('aria-label',button.title)
   button.innerHTML=icon(['ios','android'].includes(device.platform)?'Smartphone':device.platform==='macos'?'Laptop':'Monitor')
   const label=document.createElement('bdi'),dot=document.createElement('span')
   label.className='cut'
   label.textContent=name
   dot.className=device.online?'dot online':'dot'
+  if(behind){
+    dot.className='update-sign'
+    dot.setAttribute('role','img')
+    dot.setAttribute('aria-label','Update available')
+    dot.innerHTML=icon('ArrowUp')
+  }
   button.append(label,dot)
   return button
 }
@@ -847,11 +853,7 @@ export function bindAccountMenu(){
     Object.assign(link,{href,title,target:'_blank',rel:'noopener noreferrer',textContent:text})
     about.append(link)
   }
-  const update=document.createElement('div')
-  update.id='luma-update'
-  panel.append(update,about)
-  let engine=async()=>{throw new Error('not_ready')}
-  const askUpdate=updateLine({element:update,call:(entry,input)=>engine(entry,input),draft:()=>window.lumaReloadStatus?.()==='draft'})
+  panel.append(about)
   const original=root.parentNode,footer=rail.querySelector('.rail-bottom'),desk=document.getElementById('desk')
   const connect=document.getElementById('connect')
   // Before pairing the portal has no Account page. Keep sign-in methods,
@@ -901,13 +903,11 @@ export function bindAccountMenu(){
     panel.hidden=!open
     button.setAttribute('aria-expanded',String(open))
     if(open){
-      void askUpdate()
       position()
       if(popover && !panel.hidden) panel.showPopover()
       panel.scrollTop=0
     }
   }
-  show.updates=call=>{engine=call;void askUpdate()}
   button.onclick=()=>show(panel.hidden)
   button.addEventListener('keydown',event=>{
     if(!['ArrowDown','ArrowUp'].includes(event.key)) return

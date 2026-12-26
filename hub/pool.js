@@ -129,6 +129,12 @@ export class MachinePool {
     this.readings.set(self,reading)
     return {ok:true}
   }
+  // A machine's own report, which may bring back a word for it.
+  report(self,data){
+    this.record(self,data)
+    this.updates?.heard(self,data.luma)
+    return {ok:true,...this.updates?.answer(self)}
+  }
   describe(device){
     const {id,online,shared}=device
     const row=this.readings.get(id)
@@ -153,7 +159,10 @@ export class MachinePool {
     return result
   }
   state(self){
-    const machines=this.hub.devices(self).filter(d=>d.platform!=='web').map(d=>this.describe(d))
+    const machines=this.hub.devices(self).filter(d=>d.platform!=='web').map(d=>{
+      const row=this.describe(d),luma=this.updates?.row(d)
+      return luma?{...row,luma}:row
+    })
     const offers=[]
     for(const [id,offer] of this.offers) if(offer.sender===self && offer.expires>this.now()){
       try{

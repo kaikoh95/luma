@@ -227,7 +227,6 @@ async function loadEngine(){
     const work=await import('./app-machines.js')
     await work.sessionBlocks(engineShell.shell,engineShell.on)
     machineWork=work
-    accountMenu.updates((entry,input)=>engineShell.shell.engine.call(entry,input))
   }catch(error){console.error(error)}
 }
 // One state read per window. If a mutation finishes mid-read, wait for a
@@ -440,10 +439,10 @@ function renderRail(waiting,attention){
   renderSettings()
   pairing.found($('#found-devices'))
   $('#found-devices').hidden=!['home','pool'].includes(view)
-  if(changed('devices',[state.devices,state.linkedMac?.accountName,state.linkedMac?.online])){
+  if(changed('devices',[state.devices,state.pool?.machines?.map(row=>row.luma),state.linkedMac?.accountName,state.linkedMac?.online])){
     const list=$('#devices')
     list.replaceChildren(...machines(state).map(device=>{
-      const button=sidebarMachine(device)
+      const button=sidebarMachine(device,state.pool?.machines?.find(row=>row.id===device.id))
       button.dataset.do='device'
       return button
     }))
@@ -959,7 +958,7 @@ function pagePatch(){
       }else{
         if(mount) content.innerHTML='<div class="pool-board"><div id="pool-machines"><div class="list-title"><h2>Constellation</h2>'+
           button('pair',icon('Plus')+'Pair','primary')+'</div><div data-constellation="local"></div><div id="machine-list"></div></div><div id="pool-members"></div></div>'
-        machineList($('#machine-list'),{state,open:id=>navigate('pool',id),extra:coordinatorExtra})
+        machineList($('#machine-list'),{state,open:id=>navigate('pool',id),extra:coordinatorExtra,update:updating})
         chartView($('#pool-machines [data-constellation]'),state)
         if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
       }
@@ -1005,10 +1004,17 @@ function nodesOf(markup){
   template.innerHTML=markup
   return [...template.content.children]
 }
+const updating={call:(entry,input)=>api('engine',{entry,input}),refresh:()=>refresh(true),
+  draft:()=>window.lumaReloadStatus?.()==='draft'}
+// Asks for a newer version and draws what came. Only the owner is asked for.
+function lookForUpdate(){
+  if(!online || !state.engine || !ownerRow({})) return
+  void api('engine',{entry:'update.state',input:{}}).then(()=>refresh(true)).catch(()=>{})
+}
 const coordinatorExtra=(device,row)=>row?.coordinator?nodesOf(connections.moveEntry()):null
 function drawMachine(){
   const device=state.devices.find(d=>d.id===poolMachine)
-  machinePage($('#machine-page'),{state,id:poolMachine,back:()=>navigate('pool'),extra:coordinatorExtra,
+  machinePage($('#machine-page'),{state,id:poolMachine,back:()=>navigate('pool'),extra:coordinatorExtra,update:updating,
     settings:nodesOf(button('pool-config',icon('SlidersHorizontal')+'Resource settings')),
     access:device && !device.shared?nodesOf(button('people-grant','Manage access','','/'+device.id)):null})
 }
@@ -1329,6 +1335,7 @@ function navigate(next,id,push=true) {
   }
   poolMachine=next==='pool' && typeof id==='string' && machinePathId('/pool/'+id)?id:null
   view=next
+  if(next==='pool') lookForUpdate()
   const tail=itemTail(next,id)
   if(push) writeRoute(screenPath(next==='chat'?'home':next)+tail,false,next==='chat'?chats.route():null)
   document.title=titles[next]?'Luma · '+titles[next]:'Luma'
@@ -2136,6 +2143,9 @@ const clipFiles=(native=>{
     preview:clip=>media.resource(clip).then(({blob})=>blob)
   }
 })(handlers?.lumaMedia)
-window.addEventListener('focus',()=>refresh())
-document.addEventListener('visibilitychange',()=>document.hidden?schedulePoll():refresh())
+window.addEventListener('focus',()=>{void refresh();lookForUpdate()})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) return schedulePoll()
+  void refresh();lookForUpdate()
+})
 await refresh(true)

@@ -2,6 +2,7 @@
 // The list of machines and the page of one, in the app and in the portal.
 import icons from './icons.js'
 import {meter} from './pool.js'
+import {updatePart} from './self-update.js'
 import {phoneSummary} from './sidebar.js'
 
 /** @type {WeakMap<object, Map<string, {signature: string, node: any}>>} */
@@ -56,6 +57,10 @@ const stateLine = (device, row) =>
   ]
     .filter(Boolean)
     .join(' · ')
+const beside = (device, row, extra, update) => [
+  ...(update ? updatePart(device, row, update) : []),
+  ...(extra?.(device, row) ?? [])
+]
 const looks = nodes => nodes.map(node => [node.tagName, node.dataset?.do, node.textContent])
 
 function words(document, tag, device, row) {
@@ -70,9 +75,10 @@ function words(document, tag, device, row) {
 
 /**
  * @param {any} host
- * @param {{state: any, open: (id: string) => void, extra?: (device: any, row: any) => any[] | null}} given
+ * @param {{state: any, open: (id: string) => void, extra?: (device: any, row: any) => any[] | null,
+ *   update?: Parameters<typeof updatePart>[2]}} given
  */
-export function machineList(host, {state, open, extra}) {
+export function machineList(host, {state, open, extra, update}) {
   const document = host.ownerDocument
   host.classList.add('machine-list-host')
   const devices = state.devices
@@ -90,7 +96,7 @@ export function machineList(host, {state, open, extra}) {
     list,
     devices.map(device => {
       const row = rowOf(state, device)
-      const more = extra?.(device, row) ?? []
+      const more = beside(device, row, extra, update)
       return [
         device.id,
         [device.name, device.platform, stateLine(device, row), row?.luma, looks(more)],
@@ -116,9 +122,9 @@ export function machineList(host, {state, open, extra}) {
 /**
  * @param {any} host
  * @param {{state: any, id: string, back: () => void, extra?: (device: any, row: any) => any[] | null,
- *   settings?: any[] | null, access?: any[] | null}} given
+ *   settings?: any[] | null, access?: any[] | null, update?: Parameters<typeof updatePart>[2]}} given
  */
-export function machinePage(host, {state, id, back, extra, settings, access}) {
+export function machinePage(host, {state, id, back, extra, settings, access, update}) {
   const document = host.ownerDocument
   host.classList.add('machine-page')
   const all = () =>
@@ -131,7 +137,7 @@ export function machinePage(host, {state, id, back, extra, settings, access}) {
     ])
   const row = rowOf(state, device)
   const reserve = state.pool?.reserve
-  const more = extra?.(device, row) ?? []
+  const more = beside(device, row, extra, update)
   const phone = phoneSummary(device)
   const parts = [
     ['back', 0, all],

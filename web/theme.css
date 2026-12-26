@@ -485,11 +485,6 @@ aside:has(.rail-bottom #account-panel:not([popover],[hidden])){overflow:visible}
 #account-panel a:hover,#account-panel>button:hover{color:var(--ink);background:#ebeeea}
 #account-panel .appearance{display:grid;gap:8px;justify-items:start;font-size:13px;font-weight:540;color:var(--copy,#536059);padding:12px 6px 6px;margin:6px 0 0;border-top:1px solid var(--line)}
 #account-panel .appearance>span{padding-inline:6px}
-#account-panel #luma-update{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding:0 10px;font-size:12px}
-#account-panel #luma-update[hidden]{display:none}
-#account-panel #luma-update button{width:auto;min-height:32px;margin-left:auto;font-size:12px;font-weight:600}
-#account-panel #luma-update button{color:var(--rail-accent,#0b6052)}
-:root[data-theme=dark] #account-panel #luma-update button{color:var(--rail-accent,#7fe3c4)}
 #account-panel #luma-about{display:flex;align-items:center;margin-top:2px;font-size:12px;color:var(--dim)}
 #account-panel #luma-about a{width:auto;min-height:32px;font-size:12px;font-weight:500;color:var(--dim)}
 #account-panel #luma-about a:hover{color:var(--ink)}
@@ -1141,3 +1136,9 @@ dialog.luma-sheet button:disabled{opacity:.6}
 #found-home:has(.pair-founds:empty){display:none}
 @media (max-width:520px){.pair-found p{flex-basis:100%}}
 #app #found-devices{margin-inline:12px}
+.update-sign{display:inline-flex;flex:none;color:#9a5a00}
+.update-sign svg{width:16px;height:16px;stroke-width:2.2}
+aside .machine-choice .update-sign{margin-left:auto}
+aside .side-scroll .machine-choice .update-sign svg{color:inherit;width:16px;height:16px;stroke-width:2.2}
+:root[data-theme=dark] .update-sign{color:#f0b455}
+.update-words{font-size:12px;line-height:1.5;color:var(--dim)}

@@ -226,11 +226,12 @@ function resources(state){
   const online=devices.filter(d=>d.online).length
   $('machine-summary').textContent=online+' of '+devices.length+' online'
   $('pending-count').textContent=state.jobs?.filter(job=>job.status==='pending').length || ''
-  const key=JSON.stringify(devices.map(d=>[d.id,d.name,d.shared,d.accountName,d.platform,d.online]))
+  const row=device=>state.pool?.machines?.find(one=>one.id===device.id)
+  const key=JSON.stringify(devices.map(d=>[d.id,d.name,d.shared,d.accountName,d.platform,d.online,row(d)?.luma]))
   if(deviceKey===key) return
   deviceKey=key
   $('device-list').replaceChildren(...devices.map(device=>{
-    const button=sidebarMachine(device)
+    const button=sidebarMachine(device,row(device))
     button.onclick=()=>go('machines',true,device.id)
     return button
   }))
@@ -260,4 +261,4 @@ function reset(){
 function count(next){
   numbers=next
 }
-export const view={go,link,render,reset,route,showMap,count,recount:displayOverview,updates:call=>account.updates(call)}
+export const view={go,link,render,reset,route,showMap,count,recount:displayOverview}

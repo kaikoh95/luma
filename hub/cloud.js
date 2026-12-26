@@ -819,7 +819,7 @@ export class CloudTasks {
       case 'clipboard': return phoneClipboard(hub,self,data)
       case 'outline': return outline(hub,data,self)
       case 'placement': return hub.pool.decide(self,data)
-      case 'resources': return hub.pool.record(self,data)
+      case 'resources': return hub.pool.report(self,data)
       case 'resolve':
         requireThat(uuid.test(id),400,'Invalid request reference.')
         return hub.resolve(self,id,data)

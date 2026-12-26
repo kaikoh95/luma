@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {machineList, machinePage} from '../../web/machines.js'
+import {updateWords} from '../../web/self-update.js'
 import {fakeDocument} from './dom.js'
 
 const device = (id, name, platform, more = {}) => ({
@@ -88,4 +89,24 @@ test('the page of the coordinator, of a paired machine and of one that is gone',
   draw('nobody')
   assert.match(node.textContent, /This machine is no longer connected\./)
   assert.equal(node.querySelector('button').textContent.trim(), 'Constellation')
+})
+
+test('what a machine says of its Luma, first match first', () => {
+  const mac = {platform: 'macos', online: true, shared: false}
+  const luma = {version: '1.2.2', latest: '1.2.3', behind: true, can: true, updating: false, failed: false}
+  const say = (more, on = mac, row = {}) => {
+    const {text, action, sign} = updateWords(on, {...row, luma: {...luma, ...more}})
+    return [text, action, sign]
+  }
+  assert.deepEqual(updateWords(mac, {}), {text: '', action: null, sign: false})
+  assert.equal(updateWords(mac, {coordinator: true}).text, 'Update it on that machine once')
+  assert.equal(updateWords({...mac, shared: true}, {coordinator: true}).text, '')
+  assert.deepEqual(say({updating: true}, {...mac, online: false}), ['Updating…', null, false])
+  assert.deepEqual(say({}, {...mac, online: false}), ['v1.2.2', null, false])
+  assert.deepEqual(say({version: null}), ['Update it on that machine once', 'download', false])
+  assert.deepEqual(say({version: null}, {...mac, platform: 'windows'}), ['', 'download', false])
+  assert.deepEqual(say({}), ['v1.2.2 · v1.2.3 is out', 'update', true])
+  assert.deepEqual(say({can: false}), ['v1.2.2 · v1.2.3 is out', 'download', true])
+  assert.deepEqual(say({failed: true}), ['The update didn’t work. Luma is as it was.', 'update', true])
+  assert.deepEqual(say({behind: false, failed: true}), ['v1.2.2', null, false])
 })

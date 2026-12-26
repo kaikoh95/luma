@@ -284,7 +284,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null, made: par
     try {
       const made = await all(given)
       index.warm(given.host.view)
-      updater?.watch(given.host.view)
+      updater?.watch(given.host.view, machines.busy)
       const backups = transfer(given)
       return {
         async close() {
@@ -354,7 +354,7 @@ export function engineOf({hub, dir, start, ports = {}, wrapKey = null, made: par
       lessonDoors(),
       lineDoors(index),
       lateDoors(() => kept),
-      ...(updater ? [updateDoors(updater)] : [])
+      ...(updater ? [updateDoors(updater, parts?.updates)] : [])
     ]),
     more: machines.more,
     today: Object.freeze({

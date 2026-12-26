@@ -123,7 +123,6 @@ async function loadEngine(){
     await chatsNow.restore().catch(console.error)
     if(version!==generation){chatsNow.dispose();made.dispose();return}
     engineShell=made
-    view.updates((entry,input)=>made.shell.engine.call(entry,input))
     newChats=chatsNow
     universeShown=universeLabel(document.querySelector('#luma-agent .la-universe'),{now:made.universe,shell:made.shell,graphs})
     const {followUniverse,homeWork}=await import('./universe-now.js')
@@ -477,7 +476,10 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail!=='advanced') $('advanced-tmux').open=false
   if(inventory && !inventory.active() && !inventory.kept()) clearInventory()
   if(!peer || !latest) return
-  if(detail==='machines') drawMachines()
+  if(detail==='machines'){
+    drawMachines()
+    lookForUpdate()
+  }
   if(detail==='advanced'){
     renderAdvanced()
     $('advanced-title').focus({preventScroll:true})
@@ -1290,6 +1292,12 @@ async function openMove(trigger){
     status('Couldn’t load the move guide. Refresh and try again.',true)
   }
 }
+const updating={call:(entry,input)=>engineShell.shell.engine.call(entry,input),refresh:()=>refreshState()}
+// Asks for a newer version and draws what came. Only the owner is asked for.
+function lookForUpdate(){
+  if(latest?.account?.id!=='owner' || latest.account.role!=='owner' || !online || document.hidden) return
+  void engineShell?.shell.engine?.call('update.state',{}).then(()=>refreshState()).catch(()=>{})
+}
 // Change coordinator has this one entry, and only the owner sees it.
 function coordinatorExtra(device,row){
   if(!row?.coordinator || !moveOptions()) return null
@@ -1315,10 +1323,10 @@ function drawMachines(){
   // Only one of the two holds nodes, so that nothing stands twice.
   if(id){
     $('machines').replaceChildren()
-    machinePage($('machine-page'),{state:latest,id,back:()=>view.go('machines'),extra:coordinatorExtra})
+    machinePage($('machine-page'),{state:latest,id,back:()=>view.go('machines'),extra:coordinatorExtra,update:updating})
   }else{
     $('machine-page').replaceChildren()
-    machineList($('machines'),{state:latest,open:openMachine,extra:coordinatorExtra})
+    machineList($('machines'),{state:latest,open:openMachine,extra:coordinatorExtra,update:updating})
     view.showMap(latest)
   }
   syncPeople()
@@ -2414,7 +2422,10 @@ function wake(){
 }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) pause()
-  else wake()
+  else{
+    wake()
+    lookForUpdate()
+  }
   paintChip()
 })
 window.addEventListener('offline',()=>{
@@ -2433,6 +2444,7 @@ window.addEventListener('online',()=>{online=true;if(!document.hidden) wake()})
 window.addEventListener('pagehide',pause)
 window.addEventListener('pageshow',e=>{if(e.persisted) wake()})
 window.addEventListener('focus',()=>{
+  lookForUpdate()
   if(!document.hidden && !$('workspace-account').hidden) refreshMethods()
   if(peer && !working && !document.hidden && (paused || failures || Date.now()-lastSync>=15000)) wake()
   else if(!document.hidden && !working && !peer && !refreshRead) checkAccount()

@@ -21,6 +21,8 @@ export class LinkedMac {
     this.refused=false
     // Set by hub/server.js: told once when the main computer refuses this link.
     this.lost=null
+    // Set by hub/server.js.
+    this.updater=undefined
     this.peerId=undefined
   }
   get info() {
@@ -113,18 +115,28 @@ export class LinkedMac {
       await this.machine.poll(this.link,current).catch(()=>{})
       const row=this.hub.pool?.readings.get(baseId)
       const mine=current.devices?.find(d=>d.id===current.self)
-      const ownerMac=current.account?.id==='owner' && current.account.role==='owner' &&
-        mine?.platform==='macos' && !mine.shared && mine.accountId==='owner'
+      const own=current.account?.id==='owner' && current.account.role==='owner' &&
+        mine && !mine.shared && mine.accountId==='owner'
+      const ownerMac=own && mine.platform==='macos'
+      const luma=own && this.updater?this.updater.told():undefined
+      const told=luma && JSON.stringify(luma)
       const display=ownerMac ? this.hub.pool?.localDisplay : undefined
       const review=ownerMac ? this.hub.pool?.localMacPermissionReview : undefined
       if(row && this.link.info?.id===current.self && Date.now()-row.at<15000 &&
-         (!this.reported || row.at-this.reported>=9000 || display!==this.reportedDisplay || review!==this.reportedReview)){
+         (!this.reported || row.at-this.reported>=9000 || display!==this.reportedDisplay || review!==this.reportedReview || told!==this.reportedLuma)){
         this.reported=row.at
         this.reportedDisplay=display
         this.reportedReview=review
+        this.reportedLuma=told
         // Legacy coordinators use this capability to offer Approve & run.
-        await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display}),
-          ...(review && {macPermissionReview:review})}).catch(()=>{})
+        const answer=await this.link.call('resources',{...row.metrics,autoRun:true,...(display && {virtualDisplay:display}),
+          ...(review && {macPermissionReview:review}),...(luma && {luma})}).catch(()=>{})
+        if(ownerMac && answer?.update && this.updater){
+          await this.updater.asked(answer.update).catch(()=>{})
+          // The next report tells the outcome.
+          this.reported=0
+          this.wake()
+        }
       }
       for(const [id,until] of this.attempted) if(until<=Date.now()) this.attempted.delete(id)
       const ready=current.jobs.find(j=>j.status==='pending' && this.authorized(current,j) &&

@@ -154,3 +154,38 @@ test('a browser whose workspace was never proved reaches no screen and no termin
   }
   await assert.rejects(portal({proved: false}).list(), {status: 403})
 })
+
+test("the coordinator's word to update reaches the updater only on the owner's own Mac", async t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1_000_000})
+  const poll = async (/** @type {any} */ mine) => {
+    const taken = /** @type {any[]} */ ([])
+    const sent = /** @type {any[]} */ ([])
+    const mac = Object.create(LinkedMac.prototype)
+    const state = {self: 'peer', account: {id: 'owner', role: 'owner'}, jobs: [], devices: [{id: 'peer', ...mine}]}
+    Object.assign(mac, {
+      hub: {pool: {readings: new Map([['mac', {at: 1_000_000, metrics: {cores: 8}}]])}},
+      link: {
+        connected: true,
+        info: {id: 'peer'},
+        call: async (/** @type {string} */ path, /** @type {any} */ data) => {
+          sent.push([path, data])
+          return {ok: true, update: {version: '2.0.0', stop: false}}
+        }
+      },
+      machine: {poll: async () => {}, busy: () => false},
+      attempted: new Map(),
+      claims: new Set(),
+      snapshot: async () => state,
+      tellPortalId: async () => {},
+      wake() {},
+      updater: {told: () => ({version: '1.0.0'}), asked: async (/** @type {any} */ word) => taken.push(word)}
+    })
+    await mac.poll()
+    return {taken, luma: sent[0]?.[1].luma}
+  }
+  const own = {platform: 'macos', shared: false, accountId: 'owner'}
+  assert.deepEqual((await poll(own)).taken, [{version: '2.0.0', stop: false}])
+  for (const other of [{shared: true}, {accountId: 'sam'}, {platform: 'linux'}])
+    assert.deepEqual((await poll({...own, ...other})).taken, [])
+  assert.deepEqual((await poll({...own, platform: 'linux'})).luma, {version: '1.0.0'})
+})

@@ -448,6 +448,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     }
   }
 
+  let farWork = 0
+
   /**
    * open and closed go around each perform, so that the first input finds a word.
    *
@@ -474,17 +476,24 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
           const end = given.capability ? lent?.add(given.capability) : null
           const run = programs.start(launch, given)
           if (end) run.over.then(end)
+          farWork++
+          run.over.finally(() => farWork--).catch(() => {})
           return run
         }
       },
       work: {
         ready: work.ready,
         async perform(command, tools) {
-          await opened(command.operation)
+          farWork++
           try {
-            return await work.perform(command, tools)
+            await opened(command.operation)
+            try {
+              return await work.perform(command, tools)
+            } finally {
+              closed(command.operation)
+            }
           } finally {
-            closed(command.operation)
+            farWork--
           }
         }
       },
@@ -585,6 +594,8 @@ export function machinePorts({base, dir, find = findReal, open = {}}) {
     doors: {...base.doors, 'providers.list': listing, ...machineDoors({sessions})},
     more,
     attach,
-    far
+    far,
+    // True while the coordinator has work on this machine, which an update would cut.
+    busy: () => farWork > 0
   })
 }

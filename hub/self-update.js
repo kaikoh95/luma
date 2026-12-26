@@ -7,6 +7,7 @@ import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {releaseTag} from '../web/release.js'
+import {baseId} from './coordinator.js'
 import {fromConnection} from './engine-contract.js'
 
 const DMG = 'Luma-macOS-arm64.dmg'
@@ -45,12 +46,13 @@ export function pick(release, mine) {
 const execute = (file, args) => promisify(execFile)(file, args, {timeout: 10 * 60 * 1000})
 
 /**
- * @param {{hub: any, dir: string, port: number, view?: any, fetcher?: any, run?: (file: string, args: string[]) => Promise<any>,
+ * @param {{hub: any, dir: string, port: number, view?: any, busy?: () => boolean, fetcher?: any, run?: (file: string, args: string[]) => Promise<any>,
  *   spawn?: any, system?: {platform: string, arch: string, env: Record<string, string|undefined>, root: string}}} given
  */
 export function createUpdater({
   hub,
   view = null,
+  busy = () => false,
   dir,
   port,
   fetcher = fetch,
@@ -70,6 +72,8 @@ export function createUpdater({
   const closing = new AbortController()
   /** @type {Promise<string|null>|undefined} the signing requirement of the running app, where an update is offered */
   let signed
+  let can = false
+  let elsewhere = () => false
   /** @type {ReturnType<typeof pick>} */
   let found = null
   let answered = 0
@@ -95,7 +99,8 @@ export function createUpdater({
   }
 
   async function look(patience = STALL) {
-    if (!(await (signed ??= requirement()))) return
+    can = !!(await (signed ??= requirement()))
+    if (!can) return
     asked = Date.now()
     try {
       const reply = await fetcher(LATEST, {
@@ -112,6 +117,8 @@ export function createUpdater({
 
   const running = () =>
     recording ||
+    busy() ||
+    elsewhere() ||
     !!hub.assistance?.session?.active ||
     [...(hub.sessions?.active?.values() ?? [])].some(row => row.state === 'running' || row.state === 'queued') ||
     !!seen?.recent(null, null).some(row => seen.run(row.run)?.state === 'running')
@@ -225,6 +232,17 @@ export function createUpdater({
     quitting = true
   }
 
+  function update({version, stop}) {
+    if (!found || version !== found.version) throw refused('update_not_offered')
+    if (updating) throw refused('update_running')
+    if (stop !== true && running()) throw refused('luma_running')
+    updating = true
+    failed = false
+    rmSync(flag, {force: true})
+    void swap(found, stop === true).catch(() => end(true))
+    return state()
+  }
+
   return {
     start() {
       timer = setInterval(() => {
@@ -237,33 +255,33 @@ export function createUpdater({
       clearInterval(timer)
       closing.abort()
     },
-    watch(next) {
+    watch(next, far = elsewhere) {
       seen = next
+      elsewhere = far
     },
     recording(now) {
       recording = now
     },
     state,
-    // The account menu was opened. Several windows that open it within a minute ask GitHub once.
+    // What a paired machine tells its coordinator.
+    told: () => ({version: mine, can, running: running(), updating, failed: state().failed}),
+    latest: () => found?.version ?? mine,
+    // The coordinator's word to update. Every check of the person's own press stands.
+    async asked({version, stop}) {
+      if (found?.version !== version) await look(MENU)
+      return update({version, stop: stop === true})
+    },
+    // A page was opened or came to the front. Several that ask within a minute ask GitHub once.
     async fresh() {
       if (!updating && Date.now() - asked >= STALL) await look(MENU)
       return state()
     },
-    update({version, stop}) {
-      if (!found || version !== found.version) throw refused('update_not_offered')
-      if (updating) throw refused('update_running')
-      if (stop !== true && running()) throw refused('luma_running')
-      updating = true
-      failed = false
-      rmSync(flag, {force: true})
-      void swap(found, stop === true).catch(() => end(true))
-      return state()
-    },
+    update,
     quit: () => quitting
   }
 }
 
-export function updateDoors(updater) {
+export function updateDoors(updater, updates) {
   const owner = ({channel, requester}) => {
     if (
       !['app', 'portal'].includes(channel?.via) ||
@@ -290,7 +308,10 @@ export function updateDoors(updater) {
       lane: () => 'update',
       run: async call => {
         owner(call)
-        return updater.update(call.input ?? {})
+        const {machine, version, stop} = call.input ?? {}
+        if (!machine || machine === baseId) return updater.update({version, stop})
+        if (!updates) throw refused('update_not_offered')
+        return updates.ask(machine, {version, stop})
       }
     })
   })

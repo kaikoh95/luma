@@ -49,6 +49,7 @@ import { Schedules, unattended } from './schedules.js'
 import { Goals } from './goals.js'
 import {localModels} from './intelligence.js'
 import {createUpdater} from './self-update.js'
+import {createMachineUpdates} from './machine-updates.js'
 import {universeRuntime} from './universe.js'
 import {universeGraphLimit,universeOriginalLimit} from '../web/universe-crypto.js'
 import { Hub, Problem, requireThat, secret } from './core.js'
@@ -630,7 +631,7 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
     if(!get && local && path==='/v1/inventory') return sessionInventory(hub,self,data)
     if (!get && path==='/v1/resources') {
       requireThat(!browser && !local,403,'Only paired machines can report capacity.')
-      return pool.record(self,data)
+      return pool.report(self,data)
     }
     if(!get && path==='/v1/placement') return pool.decide(self,data)
     if(!get && local && path==='/v1/pool') return pool.configure(self,data)
@@ -722,8 +723,10 @@ export async function start({dir=process.env.LUMA_HOME||defaultHome(),hostPlatfo
   // (6) The one engine over the folder. With open true the send puts no key in and needs none.
   async function openHost(first) {
     const ports=connectorPorts({cloud,data:()=>hub.data.cloud,site})
-    updater=createUpdater({hub,dir,port})
-    const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink,updater}
+    updater=createUpdater({hub,dir,port,busy:()=>linked.machine.busy()})
+    linked.updater=updater
+    pool.updates=createMachineUpdates({hub,updater})
+    const made={dir,hub,think,keychain:providerKey,fetcher:providerFetch,link:linked.madeLink,updater,updates:pool.updates}
     const engine=engineOf({hub,dir,start:first,made,wrapKey})
     ENGINEHOST=await openEngine({dir,engine:{...engine,...(press && {press}),connector:{...ports,send:openSend(cloud,ports.send)}},made,
       log:code=>console.error('Engine: '+code)})
