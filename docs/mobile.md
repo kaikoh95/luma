@@ -36,7 +36,7 @@ Confirm the phone and ask before installing or replacing an app. Leave sign-in, 
 
 ## Connect and try a task
 
-1. Keep Luma open on your main computer. In **Machines → +**, create an invitation for your account. Use a separate invitation for each person.
+1. Keep Luma open on your main computer. In **Machines → +**, create an invitation for your account. For another person, [invite them](sharing.md#invite-someone), then choose **More → Add an installed app** on their page.
 2. Open **This iPhone** or **This phone**. Scan the invitation or paste the private pairing link. Check the coordinator and account before confirming. Keep the app in the foreground while receiving tasks.
 3. Check the available actions on the phone. Allow the permissions you want. On Android, install a compatible handler for a missing action through Google Play. Check again after changing permissions or installing an app.
 4. From a desktop or the portal, choose the phone in a new chat. Try **Note buy coffee** or **Set a 5 minute timer**. Check the destination and result. Phones perform supported actions through their operating systems. Remote desktop control is available for supported computers.

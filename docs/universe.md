@@ -15,7 +15,7 @@ The name of the Universe stands under the Luma circle at the top of the page, al
 - **Rename** a Universe with **Universe name** in its **Settings** on the Universes page. When you make your second one, you can also rename the first there and then.
 - **Default.** Tick **Default Universe** in its settings. A window where you have not chosen yet starts there. After that, it starts with the Universe you chose last in that browser or app.
 
-The lists of chats, notes, goals, schedules and workflows show the chosen Universe, and new things go into it. A chat that waits for you in another Universe stands in the list of chats too. When you open something from another Universe, the label names that one. While Luma works on a chat, the label also says what it used, such as **Work · 3 notes**. Members have no Universes.
+The lists of chats, notes, goals, schedules and workflows show the chosen Universe, and new things go into it. A chat that waits for you in another Universe stands in the list of chats too. When you open something from another Universe, the label names that one. While Luma works on a chat, the label also says what it used, such as **Work · 3 notes**. Members have no Universes of their own. [What they can read of yours](sharing.md#what-they-can-reach)
 
 The chat built into the iPhone, Android and Windows apps has no switcher. What you start there goes into your first Universe.
 

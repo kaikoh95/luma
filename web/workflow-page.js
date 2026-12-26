@@ -460,6 +460,7 @@ export function mount(host, shell, seed, {uuid = () => globalThis.crypto.randomU
         const run = instructions
           ? button('Use in chat', () => shell.go('new', {text: held.prompt}), 'btn primary')
           : button('Run workflow', () => openRun(held), 'btn primary')
+        run.dataset.start = ''
         // A workflow that Luma cannot run says why, and does not start.
         const refused = held.check?.refused
         // One whose Universe is deleted does not run. Instructions stay to be used.

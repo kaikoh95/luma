@@ -1,11 +1,12 @@
 import icons from '/icons.js'
+import {peopleList} from '/people.js'
 
 // Invitations exist only in the open dialog. The coordinator checks the
 // authenticated workspace again on creation, cancellation and redemption.
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
-export function workspaceAccounts({host,send,pair,report}){
-  host.innerHTML=`<section class="wa-members"><h2>People</h2><ul id="wa-list"></ul><div id="grants"></div><p id="wa-guide"></p></section>`
+export function workspaceAccounts({host,send,pair,report,people}){
+  host.innerHTML='<div id="wa-people"></div>'
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
   dialog.setAttribute('aria-labelledby','wa-title')
@@ -85,6 +86,7 @@ export function workspaceAccounts({host,send,pair,report}){
   dialog.onclose=()=>{if(!dialog.open && active) cancel()}
   function choose(shared){
     update('')
+    other.hidden=false
     $('wa-choose').hidden=shared
     $('wa-invite').hidden=back.hidden=!shared
     $('wa-ready').hidden=copy.hidden=copyLink.hidden=true
@@ -191,10 +193,6 @@ export function workspaceAccounts({host,send,pair,report}){
     }
   }
   return {
-    someone(){
-      open()
-      if(active) choose(true)
-    },
     phone(){
       open()
       if(active) void issue(context.state.account)
@@ -202,7 +200,7 @@ export function workspaceAccounts({host,send,pair,report}){
     reset(){
       clear()
       context=stamp=null
-      for(const id of ['wa-list','wa-guide','grants']) $(id).replaceChildren()
+      $('wa-people').replaceChildren()
       for(const b of triggers) b.hidden=true
     },
     render(state,email,scope,ready){
@@ -224,28 +222,18 @@ export function workspaceAccounts({host,send,pair,report}){
           }
         }
       }
-      if(stamp===key) return
       stamp=key
-      $('wa-list').replaceChildren(...list.map(a=>{
-        const item=document.createElement('li')
-        const label=document.createElement('strong'),role=document.createElement('small')
-        label.textContent=a.name+(a.id===state.account.id?' (you)':'')
-        role.textContent=a.role==='owner'?'Owner':'Member'
-        item.append(label,role)
-        if(a.id===state.account.id){
-          const portal=document.createElement('div')
-          portal.className='wa-linked'
-          portal.innerHTML=`${icon('Globe')}<div><strong>Linked portal account</strong><p id="wa-email"></p>
-            <small>Signing out leaves this link in place. To disconnect all browsers on this account, use Settings → Remove this Constellation.</small></div>`
-          portal.querySelector('#wa-email').textContent=email
-          item.append(portal)
-        }
-        return item
-      }))
-      $('wa-guide').textContent=owner?
-        'Invite members or change access in Constellation → People on your coordinator.':
-        state.account.role==='owner'?'Update and link your coordinator to pair more devices here.':
-        'Ask the Constellation owner for a private pairing link. You choose which machines to share.'
+      const panel=$('wa-people')
+      if(!owner) return panel.replaceChildren()
+      peopleList(panel,{state,email,toast:report,linked:true,send:people,addApp(id){
+        open()
+        if(!active) return
+        choose(true)
+        other.hidden=back.hidden=true
+        member.value=id
+        invite.disabled=!selected()
+        invite.focus()
+      }})
     }
   }
 }

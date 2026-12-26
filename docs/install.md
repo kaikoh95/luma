@@ -155,7 +155,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 
 1. Connect both computers to the same trusted network.
 2. On the main computer open **Constellation → Pair → More options → Phone app**. For your own computer, select the reachable Wi-Fi address under **Direct connection** and choose **Create private link**. No portal account is required.
-3. Choose **Copy pairing link** and [paste it on the receiving computer](#open-the-receiving-app). For someone else, use a [member invitation](sharing.md#pair-then-grant-access).
+3. Choose **Copy pairing link** and [paste it on the receiving computer](#open-the-receiving-app). For someone else, [invite them](sharing.md#invite-someone).
 
 ### Encrypted Luma sync across networks
 
@@ -163,7 +163,7 @@ Pair only trusted devices. **Invitations are single-use and expire in five minut
 2. To add another browser later, press **Pair** in it and type one code.
 3. To add your own computer, press **Pair** on it and in a browser or on the Mac that already works with the coordinator, then type one code. The **+** beside **Machines** opens the same sheet.
 
-**Pairing your own computer grants owner access**, including shared clipboard history. For another person, [add a member under People](sharing.md#pair-then-grant-access) and create a separate invitation for each app or web workspace.
+**Pairing your own computer grants owner access**, including shared clipboard history. For another person, [invite them by email](sharing.md#invite-someone). Each installed app of theirs needs its own code.
 
 ### Optional Tailscale
 

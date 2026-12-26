@@ -6,10 +6,11 @@ export function connections(state){
   const self=state.account
   if(!self?.id) return {people:[],devices:[],edges:[]}
   const accounts=new Map((state.accounts||[]).map(a=>[a.id,a.name]))
+  const invited=new Set((state.accounts||[]).filter(a=>a.invited).map(a=>a.id))
   const people=new Map(),devices=new Map(),edges=[]
   function person(id,name){
     if(!people.has(id)) people.set(id,{key:'p:'+id,kind:'person',you:id===self.id,
-      name:text(name,text(accounts.get(id),'Member'))})
+      name:text(name,text(accounts.get(id),'Member')),invited:invited.has(id)})
     return people.get(id).key
   }
   const me=person(self.id,self.name)
@@ -453,7 +454,7 @@ function diagram(root,graph,prior){
     const symbol=el('span','icon')
     symbol.innerHTML=constellationArt(n.kind)
     if(!p) symbol.append(el('span','presence'))
-    const sub=p?(n.you?'You':'Member'):platforms[n.kind]+(n.main?' · Coordinator':'')+(!n.online?' · Offline':'')
+    const sub=p?(n.you?'You':n.invited?'Invited':'Member'):platforms[n.kind]+(n.main?' · Coordinator':'')+(!n.online?' · Offline':'')
     b.append(symbol,el('bdi','label',n.name),el('span','sub',sub))
     const desc=edges.filter(e=>e.from===n.key||e.to===n.key)
       .map(e=>(e.shared?'Shared · ':'Linked · ')+index.get(e.from===n.key?e.to:e.from).name)
