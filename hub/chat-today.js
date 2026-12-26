@@ -141,7 +141,6 @@ export function chatToday({host}) {
               : platform === 'web'
                 ? 'browser'
                 : 'desktop',
-      shares: 0,
       label: null,
       handle: via === 'portal' ? self : null,
       capability: null,

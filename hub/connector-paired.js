@@ -65,15 +65,7 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
     const no = () => answer({code: 'not_connected'})
 
     // 1. The sender, as the authenticated pairing shows it.
-    if (
-      !(
-        sender?.native === true &&
-        sender.deviceClass === 'desktop' &&
-        sender.standing === 'owner' &&
-        sender.shares === 0
-      )
-    )
-      return no()
+    if (!(sender?.native === true && sender.deviceClass === 'desktop' && sender.standing === 'owner')) return no()
 
     // The form. The keys are counted and input is not read.
     const fields = isObject(message) ? Object.keys(message).filter(name => !['v', 'id', 'type'].includes(name)) : []
@@ -122,7 +114,6 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
         workspace: home(sender).workspace,
         machine: sender.id,
         deviceClass: 'desktop',
-        shares: sender.shares,
         label: message.label,
         handle: null,
         capability: null,
@@ -136,7 +127,6 @@ export function createPaired({host, home, prove, watch, carried, clock, constell
         via: 'bridge',
         machine: host.machine,
         deviceClass: 'hub',
-        shares: 0,
         label: null,
         capability: message.capability,
         peer: message.peer && {pid: message.peer.pid, path: sender.id + ':' + message.peer.path},

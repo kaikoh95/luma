@@ -572,7 +572,6 @@ export function createHosted({
       workspace,
       machine: 'none',
       deviceClass: 'worker',
-      shares: 0,
       label: null,
       handle,
       capability: null,

@@ -17,7 +17,6 @@ const sender = (id, over) => ({
   native: true,
   deviceClass: 'desktop',
   standing: 'owner',
-  shares: 0,
   accountId: account,
   ...over
 })
@@ -71,7 +70,6 @@ async function world(t, {fence = false} = {}) {
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     handle: null,
     capability: null,
@@ -152,7 +150,6 @@ async function world(t, {fence = false} = {}) {
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label,
     handle: null,
     capability: null,
@@ -215,7 +212,6 @@ test('phone, web pin, a member’s device, a shared one, an unknown label, an en
     'web pin': ask(sender(deviceA, {native: false, deviceClass: 'web'})),
     'a browser that says desktop': ask(sender(deviceA, {native: false})),
     'a member’s device': ask(sender(deviceA, {standing: 'member'})),
-    'a shared one': ask(sender(deviceA, {shares: 1})),
     'an unknown label': ask(sender(deviceA), {label: 'nobody'}),
     'a label of another machine': ask(sender(deviceB)),
     'an ended connection': ask(sender(deviceA), {label: 'gone'}),
@@ -381,7 +377,7 @@ test('a message of another form is invalid_input, and home answers the tag, the 
     }
   })
   assert.equal((await w.send(sender(deviceB), 'home')).home.open, false)
-  const refused = await w.send(sender(deviceA, {shares: 2}), 'home')
+  const refused = await w.send(sender(deviceA, {standing: 'member'}), 'home')
   assert.equal(JSON.stringify(refused), NO(refused.re))
   assert.equal(w.taken.length, 0)
 })

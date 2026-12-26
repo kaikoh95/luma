@@ -11,7 +11,7 @@ const registered = 'registration:'
  *   host: any,
  *   identity: () => {signedIn: boolean, account: string | null, registration: string | null},
  *   clock: any,
- *   devices?: (() => {id: string, accountId: string, native: boolean, shares: number}[]) | null,
+ *   devices?: (() => {id: string, accountId: string, native: boolean}[]) | null,
  *   tells?: boolean
  * }} options
  */
@@ -56,10 +56,10 @@ export function createWatch({host, identity, clock, devices = null, tells = true
     return found
   }
 
-  // A paired connection lives only while its device is there, native, the owner's and without a share row.
+  // A paired connection lives only while its device is there, native and the owner's.
   function gone(record, list) {
     const device = list.find(one => one.id === record.device)
-    return !device || device.native !== true || device.accountId !== record.account || device.shares !== 0
+    return !device || device.native !== true || device.accountId !== record.account
   }
 
   // Counted from the later of the setting and the last contact.
@@ -84,7 +84,7 @@ export function createWatch({host, identity, clock, devices = null, tells = true
   async function pass() {
     if (closed) return
     await accounts()
-    /** @type {{id: string, accountId: string, native: boolean, shares: number}[] | null} */
+    /** @type {{id: string, accountId: string, native: boolean}[] | null} */
     let list = null
     let woke = false
     for (const {id} of host.view.connections()) {

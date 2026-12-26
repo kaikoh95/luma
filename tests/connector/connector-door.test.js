@@ -638,8 +638,7 @@ const allowAll = w => () => {
     account: channel.account,
     constellation: channel.constellation,
     workspace: channel.workspace,
-    machine: host.machine,
-    shares: 0
+    machine: host.machine
   }
   const asked = createAsked({contract: host.contract, view, stamp: host.stamp, owner, clock: time})
   const [hub, client] = pair({peerA: null, peerB: peer})

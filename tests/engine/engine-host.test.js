@@ -189,7 +189,6 @@ const channel = host => ({
   workspace,
   machine: host.machine,
   deviceClass: 'hub',
-  shares: 0,
   label: 'claude',
   handle: null,
   capability: null,

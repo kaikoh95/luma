@@ -77,6 +77,13 @@ export function borrowed(value) {
 /** What anyone may be told of an account. */
 export const named = ({id, role, name}) => ({id, role, name})
 
+/** A member's own account as their state gives it: what they hold, and whose things those are. */
+export const holding = (hub, account) => ({
+  ...named(account),
+  access: {level: of(hub, account.id).level},
+  owner: hub.data.accounts.find(one => one.id === 'owner').name
+})
+
 /** The accounts as the state gives them: the owner hears who was invited, and nobody hears a pin or a key. */
 export function accountsFor(hub, viewer) {
   if (viewer !== 'owner') return hub.data.accounts.filter(one => !unjoined(one)).map(named)

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {createIsolation} from '../../hub/engine-isolation.js'
 import {allows, borrowed, screenOn} from '../../hub/people.js'
+import {universesKind} from '../../hub/products-universes.js'
+import {clock} from '../support/clock.js'
+import {engineOf} from '../support/today-chats.js'
 
 const hubOf = access => ({
   data: {accounts: [{id: 'sam', role: 'member', access}], shares: [], devices: [], assistAccounts: []}
@@ -113,4 +116,18 @@ test('screen and terminal are for a person who has them, on a ticked machine alo
   )
   hub.data.accounts[0].access.on = false
   assert.equal(screenOn(hub, 'sam', 'desk'), false)
+})
+
+test('a search of the owner’s Universes answers in the answer of its start, so nothing needs inspect', async t => {
+  const member = {id: 'sam', role: 'member', access: {on: true, level: 'view'}}
+  const made = {hub: {data: {accounts: [member], devices: [], shares: []}}}
+  const {opened} = await engineOf(t, {kinds: [universesKind({clock: clock({at: 1_800_000_000_000})})], made})
+  const peer = {id: 'web_sam', account: 'sam'}
+  const ask = body => opened.door.handle({surface: 'portal', peer, body: {...body, of: 'owner'}})
+  const {result} = await ask({
+    entry: 'start',
+    input: {action: 'universe.search', input: {text: 'owl'}, key: 'k'.repeat(21)}
+  })
+  assert.deepEqual([result.state, result.data], ['done', []])
+  await assert.rejects(ask({entry: 'inspect', input: {operation: result.ids.run}}), {code: 'not_owner'})
 })

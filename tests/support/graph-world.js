@@ -122,7 +122,6 @@ export async function graphWorld(
     workspace,
     machine: host.machine,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     handle: null,
     capability: null,

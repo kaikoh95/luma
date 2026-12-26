@@ -110,7 +110,13 @@ test('nobody is told a pin or a key, and a member nothing of the others', async 
       ['id', 'role', 'name']
     ]
   )
-  assert.deepEqual(Object.keys(member.account), ['id', 'role', 'name'])
+  assert.deepEqual(member.account, {
+    id: member.account.id,
+    role: 'member',
+    name: SAM,
+    access: {level: 'edit'},
+    owner: w.hub.data.accounts[0].name
+  })
 })
 
 test('access off refuses the next call, keeps the choices and on again needs no new invitation', async t => {
@@ -151,4 +157,16 @@ test('only the verified browser of the owner asks for people over the relay', as
   await w.people.handle(invitation(SAM))
   const {data} = await w.join(w.codeOf(SAM), SAM)
   assert.throws(() => w.cloud.handle(data.deviceId, {op: 'people', data: invitation(KIM)}), {status: 403})
+})
+
+test('the owner’s browser invites over the relay, and a repeat of the same message runs nothing', async t => {
+  const w = world(t)
+  const owner = await w.ownerBrowser()
+  const first = await owner.ask('people', invitation(SAM))
+  assert.deepEqual([first.status, first.data.sent], [200, true])
+  assert.equal((await owner.ask('people', invitation(KIM), {again: true})).status, 409)
+  assert.deepEqual(
+    w.sent.filter(one => one.op === 'sendInvite').map(one => one.to),
+    [SAM]
+  )
 })

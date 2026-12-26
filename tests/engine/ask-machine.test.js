@@ -66,7 +66,6 @@ test('a luma.ask whose input names the machine mac runs on the coordinator, and 
     workspace: ids.workspace,
     machine: ids.coordinator,
     deviceClass: 'hub',
-    shares: 0,
     label: null,
     capability: null,
     peer: null,

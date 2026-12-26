@@ -304,7 +304,6 @@ test('remove against a start at the same moment by chats.send, by the queue, by 
       workspace,
       machine: w.host.machine,
       deviceClass: 'hub',
-      shares: 0,
       label: null,
       handle: null,
       capability: null,

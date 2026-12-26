@@ -179,7 +179,6 @@ const channelOfApp = w => ({
   workspace,
   machine: w.host.machine,
   deviceClass: 'hub',
-  shares: 0,
   label: null,
   handle: null,
   capability: null,

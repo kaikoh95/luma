@@ -356,7 +356,6 @@ export const channel = (via, over) => ({
   workspace,
   machine,
   deviceClass: DEVICE_CLASS[via] ?? 'desktop',
-  shares: 0,
   label: ['local', 'paired'].includes(via) ? 'mine' : null,
   handle: {portal: 'web_1', schedule: 'sched_1', hosted: connection}[via] ?? null,
   capability: via === 'bridge' ? 'capability_1' : null,
