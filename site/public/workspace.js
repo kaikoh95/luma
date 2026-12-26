@@ -50,6 +50,38 @@ const portalPages={home:'overview',notes:'organizer',clipboard:'clips',pool:'mac
 const portalNames={clips:'clipboard',organizer:'notes'}
 const sections=page=>document.querySelectorAll('.workspace [data-page="'+page+'"]')
 // Draws the product of this page in place of today's, or leaves the product that was there. True where one is drawn.
+// Another person reads the owner's notes, goals, schedules and workflows with the same pages, on a shell of its own.
+const SWITCHED=['organizer','goals','schedules']
+let borrowed,makeBorrowed,engineAt,ownerShown=false
+function borrowLevel(){
+  const own=latest?.account
+  return latest?.engine?.role==='member' && own.access?.on!==false && ['view','edit'].includes(own.access?.level)?own.access.level:''
+}
+const ownersScope=()=>JSON.stringify([generation,latest?.self,latest?.account?.id,'owner'])
+const hiddenForMember=page=>MEMBER_HIDDEN.includes(page) && !(page==='workflows' && borrowLevel())
+const scopeBar=document.createElement('div')
+scopeBar.className='page people-scope'
+function syncScope(page,panels){
+  if(!borrowLevel() || !SWITCHED.includes(page) || !panels.length) return scopeBar.remove()
+  const owner=latest.account.owner||'Owner'
+  if(!scopeBar.childElementCount) scopeBar.append(...[false,true].map(theirs=>{
+    const choice=document.createElement('button')
+    choice.type='button'
+    choice.onclick=()=>{ownerShown=theirs;syncProduct()}
+    return choice
+  }))
+  ;[...scopeBar.children].forEach((choice,theirs)=>{
+    choice.textContent=theirs?owner:'Mine'
+    choice.className=ownerShown===!!theirs?'btn primary':'btn'
+    choice.setAttribute('aria-pressed',String(ownerShown===!!theirs))
+  })
+  if(panels[0].previousElementSibling!==scopeBar && scopeBar.nextElementSibling!==productHost) panels[0].before(scopeBar)
+}
+new MutationObserver(()=>{
+  if(productHost.dataset.borrowed!=='view') return
+  for(const field of productHost.querySelectorAll('textarea:not([readonly])')) field.readOnly=true
+  for(const field of productHost.querySelectorAll('[contenteditable="true"]')) field.contentEditable='false'
+}).observe(productHost,{childList:true,subtree:true})
 function syncProduct(page=view.route()){
   queueMicrotask(paintChip)
   // Storage stands in the menu only where its class is at v1.
@@ -60,14 +92,26 @@ function syncProduct(page=view.route()){
   const product=latest?.engine && engineShell && {...pages,...window.lumaPages}[name]
   const panels=sections(page)
   const mounts=!!product && panels.length>0 && engineShell.on(product.class) && (page!=='chat' || !!newChats?.open())
-  if(enginePage && (!mounts || enginePage!==page)){
+  const level=borrowLevel()
+  const theirs=!!level && (page==='workflows' || (ownerShown && SWITCHED.includes(page)))
+  if(!level && borrowed){
+    borrowed.dispose()
+    borrowed=undefined
+    void clearDevice({pool:peer.pool,notes:ownersScope()})
+  }
+  const shellHere=mounts && theirs?(borrowed??=makeBorrowed()):engineShell
+  if(enginePage && (!mounts || enginePage!==page || engineAt!==shellHere)){
     // A product reads its place while its nodes still stand in the page, so it is parked before they leave.
-    engineShell.park(enginePage)
+    engineAt?.park(enginePage)
     productHost.remove()
     if(enginePage===page) for(const panel of panels) panel.hidden=false
     enginePage=undefined
   }
+  if(mounts) syncScope(page,panels)
+  else scopeBar.remove()
   if(!mounts) return false
+  if(theirs) productHost.dataset.borrowed=level
+  else delete productHost.dataset.borrowed
   for(const panel of panels) panel.hidden=true
   // The sheet gives the page of a product the place of its heading by this name.
   productHost.dataset.product=name
@@ -76,10 +120,11 @@ function syncProduct(page=view.route()){
   seeds.linked(name,at.page===page?at.id:null)
   const seed=seeds.seed(name,enginePage!==page)
   enginePage=page
+  engineAt=shellHere
   // Universes get what a link or an opener asked for and the graphs, Storage the takes of this device.
   const own=entries.entrySeed(name,{go:universeAsk??currentWorkspace().id,graphs,
     takes:entries.deviceTakes({state:()=>latest,scope:()=>engineShell.shell.scope()})})
-  void engineShell.mount(page,productHost,product.load,name==='notes'?{references,recordingKey,id:seed?.id??null}:own!==undefined?own:newChats?.seed(page)??seed)
+  void shellHere.mount(page,productHost,product.load,name==='notes'?{references,recordingKey,id:seed?.id??null}:own!==undefined?own:newChats?.seed(page)??seed)
   return true
 }
 async function loadEngine(){
@@ -117,6 +162,21 @@ async function loadEngine(){
       doors:chatDoors,
       // The choice of a Universe outlives a reload, which the scope of this page does not.
       keep:()=>latest?.account?.id?JSON.stringify([latest.self,latest.account.id]):null})
+    makeBorrowed=()=>createShell({surface:'portal',
+      send:paced((entry,input,{signal,long}={})=>task('engine',{entry,input,of:'owner'},undefined,signal,{long}),{clock:pageClock}),
+      // The older door knows the person's own notebook only.
+      today:async()=>{throw Object.assign(Error('This is not available here.'),{status:403})},
+      state:()=>latest,
+      go:(route,id)=>{seeds.went(route,id);view.go(portalPages[route]||route,true,id)},
+      toast:(text,warn)=>status(text,warn),
+      modal:(element,{title,size='medium'}={})=>{
+        modal(title||window.LumaModal.titleOf(element),'',size)
+        $('screen-dialog-content').append(element)
+        return ()=>{if(element.isConnected && dialog.open) closeDialog()}
+      },
+      scope:ownersScope,
+      online:()=>online,
+      keep:()=>latest?.account?.id?JSON.stringify([latest.self,latest.account.id,'owner']):null})
     // The outbox has a scope only once the list of links has come and one of them is open.
     const chatsNow=portalChats({engine:made,alerts,
       link:()=>peer && pools.some(p=>p.pool===peer.pool)?{pool:peer.pool,pools:pools.map(p=>p.pool)}:null})
@@ -177,8 +237,10 @@ function dropEngine(){
   universeShown=undefined
   view.count(undefined)
   engineShell?.dispose()
-  engineShell=engineLoading=enginePage=undefined
+  borrowed?.dispose()
+  engineShell=engineLoading=enginePage=engineAt=borrowed=makeBorrowed=undefined
   productHost.remove()
+  scopeBar.remove()
 }
 const discover=(data,signal)=>task('agent',data,undefined,signal)
 let accountUniverse,coordinatorUniverse
@@ -455,7 +517,7 @@ document.querySelector('.workspace').addEventListener('workspacepage',({detail})
   if(detail==='account') return void queueMicrotask(()=>view.go('settings'))
   if(detail==='settings') void unsent.ask()
   // A member has no page of the owner.
-  if(latest?.engine?.role==='member' && MEMBER_HIDDEN.includes(detail)) return void queueMicrotask(()=>view.go('overview'))
+  if(latest?.engine?.role==='member' && hiddenForMember(detail)) return void queueMicrotask(()=>view.go('overview'))
   // A page that a product draws is no page of today's: none of its code runs below.
   if(syncProduct(detail)) detail=''
   syncRemotes()
@@ -877,7 +939,7 @@ async function task(op,data={},id,stop,options){
     current(version)
     return result.data
   }catch(error){
-    if(version===generation && !stop?.aborted && (error.status===401 || (op==='state' && error.status===403)))
+    if(version===generation && !stop?.aborted && (error.status===401 || (op==='state' && error.status===403 && error.code!=='access_off')))
       invalidate(revoked)
     throw error
   }
@@ -1654,7 +1716,8 @@ function showComputerState(said){
 }
 // A member's menu has no entry of the owner.
 function syncMember(member){
-  for(const page of MEMBER_HIDDEN) for(const item of document.querySelectorAll('.workspace [data-nav="'+page+'"]')) item.hidden=member
+  for(const page of MEMBER_HIDDEN) for(const item of document.querySelectorAll('.workspace [data-nav="'+page+'"]'))
+    item.hidden=member && hiddenForMember(page)
   $('agent-setup').hidden=member
 }
 function showNotice(said){
@@ -1704,16 +1767,9 @@ function render(state){
   }
   if(state.engine) engineLoading??=loadEngine()
   engineShell?.update(state)
+  borrowed?.update(state)
   syncProduct()
   syncPeople()
-  const grants=[]
-  const own=(state.shares||[]).filter(s=>devices.some(d=>d.id===s.deviceId && !d.shared))
-  for(const s of own){
-    const recipient=state.accounts?.find(a=>a.id===s.accountId)?.name||'Another member'
-    grants.push(node('p',recipient+' can request '+s.capabilities.map(c=>c.replaceAll('_',' ')).join(', ')+' on '+name(s.deviceId)+'.'))
-  }
-  if(!own.length) grants.push(node('p','You haven’t shared any device actions with other members.'))
-  $('grants').replaceChildren(...grants)
   requestLog.render(state)
   renderDestinations(state)
   alerts.sync(!!newChats?.on() && state.account.role==='owner')
@@ -2028,6 +2084,11 @@ async function refreshState(verify=false){
   }catch(e){
     if(id!==refreshID) return
     failures++
+    if(e.code==='access_off'){
+      stateAfter=retryAt(e,failures)
+      turnedOff()
+      return
+    }
     // One failed read leaves the viewer to its own stale timers. A refusal or a second failure removes it.
     if(failures>1 || [401,403].includes(e.status)) clearScreen()
     stateAfter=Math.max(stateAfter>Date.now()?stateAfter:0,retryAt(e,failures))
@@ -2042,6 +2103,18 @@ async function refreshState(verify=false){
       schedule()
     }
   }
+}
+// The owner has turned this person off: the copies that this browser kept of the Constellation go.
+function turnedOff(){
+  const owner=latest?.account?.owner||'The owner'
+  if(engineShell){
+    const scopes=[engineShell.shell.scope(),ownersScope()]
+    // Closed first, so that nothing writes into what goes.
+    dropEngine()
+    for(const notes of scopes) void clearDevice({pool:peer.pool,notes})
+  }
+  showNotice({text:owner+' has turned off your access.'})
+  status('')
 }
 async function run(fn,refresh=true){
   if(working) return
@@ -2086,6 +2159,15 @@ async function run(fn,refresh=true){
 }
 const accountView=workspaceAccounts({
   host:$('account-details'),pair:()=>pairing.open(),report:message=>status(message),
+  async people(data){
+    const version=generation
+    if(!online || !peer || peer.expires<=Date.now()) throw Error('Luma is offline right now.')
+    await session()
+    current(version)
+    const answer=await task('people',data)
+    await refreshState()
+    return answer
+  },
   send:async data=>{
     const version=generation
     if(!online || !peer || peer.expires<=Date.now()) throw Error('Reconnect to your Constellation.')
@@ -2105,6 +2187,9 @@ function closeComputer(){
   clearTimeout(computerTimer)
   if(computerReview.open) computerReview.close()
   $('device-code').hidden=confirmComputer.hidden=true
+  $('computer-email').parentElement.hidden=false
+  computerReview.querySelector('.luma-modal-body').hidden=false
+  $('computer-help').hidden=$('computer-reply').hidden=false
   for(const id of ['computer-title','computer-description','computer-email','computer-help','device-code','computer-reply','signin-next']) $(id).textContent=''
   $('signin-next').hidden=true
   rememberDevice=undefined
@@ -2121,6 +2206,8 @@ async function revealWorkspace(options){
     const request=startupRequest
     startupRequest=undefined
     showComputer(request)
+  }else if(account && available && binding && poolAPI.keptJoin?.() && joinAsked!==binding){
+    void joinInvited()
   }else if(account && available && !peer && !pools.length && !pairedOnce){
     // With nothing linked the portal opens on Pair by itself.
     pairedOnce=true
@@ -2128,8 +2215,70 @@ async function revealWorkspace(options){
   }
   void pairing.report()
 }
+// An invitation by email is taken by itself once its person has signed in.
+let joining=false,joinAsked
+function joinSheet(title,text,action){
+  closeComputer()
+  $('computer-email').parentElement.hidden=true
+  $('computer-title').textContent=title
+  $('computer-description').textContent=text
+  computerReview.querySelector('.luma-modal-body').hidden=!text
+  for(const id of ['computer-help','computer-reply']) $(id).hidden=true
+  $('computer-close').textContent=action?'Cancel':'Done'
+  if(action){
+    confirmComputer.textContent=action.label
+    confirmComputer.disabled=confirmComputer.hidden=false
+  }
+  computerRequest={...action,scope:generation}
+  computerReview.showModal()
+  $('computer-title').focus()
+}
+const retryable=error=>error.status>=500 || [408,429].includes(error.status) || ['TimeoutError','TypeError'].includes(error.name)
+async function joinInvited(){
+  const request=poolAPI.keptJoin?.()
+  if(!request || !account || !binding || joining) return
+  // What runs now is finished first.
+  if(working){setTimeout(()=>void joinInvited(),400);return}
+  joining=true
+  joinAsked=binding
+  joinSheet('Joining…','')
+  await run(async()=>{
+    const version=generation
+    try{
+      const {pin,code}=await pairingCode(request.join)
+      const {pool,state}=await linkPool(key,{pin,code},sender(),{privateLink:false,name:deviceName(),id:browserId()})
+      await session()
+      current(version)
+      poolAPI.forgetJoin()
+      pools=[...pools,pool]
+      await selectPool(pool,state)
+      changes?.postMessage({linked:pool.pool})
+      joinSheet('You’re in.','')
+    }catch(error){
+      if(version!==generation) return
+      if(error.code==='wrong_account')
+        joinSheet('Invitation','This invitation is for another email address. You are signed in as '+account.email+'.',
+          {label:'Use another account',act:()=>{closeComputer();void signOut('/workspace')},dismiss:poolAPI.forgetJoin})
+      else if(retryable(error))
+        joinSheet('Luma is offline right now.','Your invitation still works. Try again later.',
+          {label:'Try again',act:()=>{closeComputer();void joinInvited()}})
+      else{
+        poolAPI.forgetJoin()
+        joinSheet('Invitation','This invitation has ended or was already used. Ask for a new one.')
+      }
+    }
+  },false)
+  joining=false
+}
 function showComputer(request){
   closeComputer()
+  if(request?.join){
+    if(account && binding) return void joinInvited()
+    const hint=$('signin-next')
+    hint.hidden=false
+    hint.textContent='Sign in with the email address this invitation was sent to.'
+    return
+  }
   if(!account || !binding){
     const hint=$('signin-next')
     hint.hidden=false
@@ -2170,6 +2319,7 @@ function showComputer(request){
 }
 confirmComputer.onclick=async()=>{
   const request=computerRequest
+  if(request?.act) return request.act()
   if(!request || working || !computerReview.open || document.hidden || request.scope!==generation) return
   if(request.expires<=Date.now()) return showComputer({invalid:true})
   clearTimeout(computerTimer)
@@ -2207,8 +2357,12 @@ confirmComputer.onclick=async()=>{
     $('computer-close').focus()
   }
 }
-$('computer-close').onclick=closeComputer
-computerReview.oncancel=event=>{event.preventDefault();closeComputer()}
+function dismissComputer(){
+  computerRequest?.dismiss?.()
+  closeComputer()
+}
+$('computer-close').onclick=dismissComputer
+computerReview.oncancel=event=>{event.preventDefault();dismissComputer()}
 window.addEventListener('hashchange',()=>{
   const request=poolAPI.takeComputerRequest?.()
   if(!request) return
@@ -2269,7 +2423,6 @@ pairing=portalPairing({
   },
   more:()=>[
     ...(mainMac()?.ready?[
-      {label:'Someone else',run:()=>accountView.someone()},
       {label:'Phone app',run:()=>accountView.phone()}]:[]),
     ...(peer && poolAPI.privateChatKey?.(peer)?[{label:'Key file',run:()=>$('save-pool-key').onclick()}]:[]),
     {label:'Private network',run:()=>window.open('/install','_blank','noopener,noreferrer')},
@@ -2315,7 +2468,8 @@ async function signOutLocally(){
   $('signin').hidden=true
   return result
 }
-$('signout').onclick=async()=>{
+$('signout').onclick=()=>void signOut('/')
+async function signOut(next){
   if(signingOut || !account) return
   signingOut=true
   document.body.inert=true
@@ -2324,7 +2478,7 @@ $('signout').onclick=async()=>{
     const complete=shared?await shared.signOut(signOutLocally):!(await signOutLocally()).passport
     // What this browser kept leaves it before the page does. A clear that fails never stops the sign-out.
     await clearDevice()
-    location.replace(complete?'/':'/#finish-sign-out')
+    location.replace(complete?next:'/#finish-sign-out')
   }catch{
     signingOut=false
     document.body.inert=false

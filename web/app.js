@@ -18,6 +18,7 @@ import {remoteDesktops,desktopControl,workspaceHome,chartView,mountSidebar,sideb
 import {usageChart} from './usage-chart.js'
 import icons from './icons.js'
 import { accountsPanel } from './accounts.js'
+import {peopleList} from './people.js'
 import { schedulesPanel } from './schedules.js'
 import { connectionControls, validPairingCode } from './links.js'
 import { mediaPanel } from './media.js'
@@ -962,6 +963,7 @@ function pagePatch(){
         machineList($('#machine-list'),{state,open:id=>navigate('pool',id),extra:coordinatorExtra,update:updating})
         chartView($('#pool-machines [data-constellation]'),state)
         if(mount || accessChanged) $('#pool-members').innerHTML=people.render()
+        drawPeople()
       }
       if(mount) media.prune()
     }
@@ -1016,8 +1018,24 @@ const coordinatorExtra=(device,row)=>row?.coordinator?nodesOf(connections.moveEn
 function drawMachine(){
   const device=state.devices.find(d=>d.id===poolMachine)
   machinePage($('#machine-page'),{state,id:poolMachine,back:()=>navigate('pool'),extra:coordinatorExtra,update:updating,
-    settings:nodesOf(button('pool-config',icon('SlidersHorizontal')+'Resource settings')),
-    access:device && !device.shared?nodesOf(button('people-grant','Manage access','','/'+device.id)):null})
+    settings:nodesOf(button('pool-config',icon('SlidersHorizontal')+'Resource settings'))})
+}
+function drawPeople(){
+  const host=$('#people-panel')
+  if(!host) return
+  if(!ownerRow({}) || state.account.role!=='owner') return host.replaceChildren()
+  peopleList(host,{state,toast,
+    send:async op=>{
+      const answer=await api('people',op)
+      await refresh(true)
+      return answer
+    },
+    linked:!!(state.cloud?.signedIn && state.cloud.paired),
+    signIn:()=>void signIn().catch(e=>toast(e.message)),
+    email:state.cloud?.email,
+    devices:id=>(state.managedDevices||[]).filter(d=>d.accountId===id && d.id!==state.self),
+    disconnect:(account,device)=>void command('people-disconnect',account+'/'+device).catch(e=>toast(e.message)),
+    addApp:id=>pairForm(id)})
 }
 // Today's sender and device switches stay, and only the list is replaced. Null where sharing is off, so that today's page says so.
 let clipDrawn
@@ -1723,6 +1741,8 @@ function pairForm(accountId=state.account?.id,phone=false){
   }
   if(choice) choice.onchange=describe
   describe()
+  // A person is invited by email, so no web link and no second way to add one stands here.
+  for(const way of $$('#dialog [data-do=cloud-browser],#dialog [data-do=link-browser],#dialog [data-do=people-add]')) way.remove()
   ;(choice||$('#pair-panel [data-do=people-add]')).focus({preventScroll:true})
 }
 async function createInvite(browser=false,cloud=false){
@@ -1887,7 +1907,6 @@ async function command(action,id='',pointer=false){
       break
     }
     case 'pair':openPair();break
-    case 'pair-member':pairForm('');break
     case 'pair-direct':
       $('#pair-options').open=true
       ;($('#address')||$('#pair-options summary')).focus()
@@ -2125,7 +2144,6 @@ const connections=connectionControls({...ui,api,copy,createInvite,canMove:movabl
 // What the Pair sheet offers beside the code.
 const pairing=macPairing({api,post,state:()=>state,close:()=>{if(dialog.open) close()},report:toast,more:()=>[
   ...(state.linkedMac?[{label:'Linked coordinator',run:()=>void command('link-mac').catch(e=>toast(e.message))}]:[]),
-  {label:'Someone else',run:()=>pairForm('')},
   {label:'Phone app',run:()=>pairForm(state.account?.id,true)},
   {label:'Private network',run:()=>void command('link-private').catch(e=>toast(e.message))}
 ]})

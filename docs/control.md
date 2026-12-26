@@ -9,8 +9,8 @@ The coordinator keeps Luma accounts, pairing records and permissions. Joining a 
 | Permission | Starts as | How to change it |
 | --- | --- | --- |
 | Request an action on a machine you own | Supported actions available to your account | Pair only trusted senders. Supported requests can run immediately. Unpair to withdraw this access. |
-| Request an action on someone else’s machine | Off | The owner chooses which actions the recipient account may request. The receiver reviews each request. Revoke the grant to withdraw permission. |
-| Request a screen | On for your own pairings, off for everyone else | Under **Constellation → People** on the host choose **This machine · Screen control** for another local account. Choose **Allow requests**. |
+| Request an action on someone else’s machine | Off | The owner ticks the machines a person may use. The receiver reviews each request. Untick the machine or switch **Access** off to withdraw it. |
+| Request a screen | On for your own pairings, off for everyone else | Under **Constellation → People**, open the person, tick the machine and switch **Screen and terminal** on. Somebody at the computer still presses **Allow**. |
 | Agent input on a shared screen | On for your own pairings, off for everyone else | For another account, choose **Also allow reviewed agent steps** for one plan at a time. **Allow app tasks** also allows the selected model to activate ordinary controls in a single supported window. |
 | Remote tmux attachment | On for your own pairings, off for everyone else | For an approval on the host, select **Allow tmux attachment**. Mac and Linux desktops only. |
 | Share clipboard history | On for new supported desktop pairings, off on phones | [Choose text and file sync separately on phones](mobile.md#sync-copied-items). Check capture switches on each device. The portal reads clips from enabled devices on the same account. The default retention is 90 days. |

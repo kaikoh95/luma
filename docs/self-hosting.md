@@ -163,7 +163,7 @@ The coordinator keeps your chats, notes and encrypted access details. The portal
 
 **Trust still matters.** The portal supplies the code that opens messages in your browser. Protect that code and the deployment account. With your own domain, identity provider, relay and matching builds, pairing and workspace traffic go to your service. Your hosting, sign-in and AI providers may still process data.
 
-The coordinator enforces permissions. Requests to a user's own machines may run immediately. Other accounts' machines need explicit grants and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md), [AI provider settings](ai.md) and what a [connected program](connector.md) may do before inviting users.
+The coordinator enforces permissions. Requests to a user's own machines may run immediately. Another person’s requests need the machine ticked for them and review. A linked browser can read eligible shared clips and request supervised Mac assistance with separate consent. Review [Constellation access](portal-accounts.md), [AI provider settings](ai.md) and what a [connected program](connector.md) may do before inviting users.
 
 When using a tunnel, the portal host must stay awake and connected. The Mac LaunchAgents require a logged-in user. The optional [portal monitor](portal-monitor.md) checks stalled services. The [Mac login helper](mac-login.md) starts a separate desktop coordinator. A restart interrupts in-memory delivery queues and unused codes. Check History before retrying a timed-out request because an action may already have run.
 

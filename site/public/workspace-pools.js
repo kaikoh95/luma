@@ -173,8 +173,32 @@ export function invitation(raw){
 const deviceReturn='luma.workspace.device.v1'
 const challengePattern=/^[a-f0-9]{64}$/
 const fiveMinutes=300000
+// An invitation by email waits through the sign-in, in this tab and for a day.
+const joinReturn='luma.workspace.join.v1'
+const joinPattern=/^[0-9A-HJKMNP-TV-Z-]{24,29}$/
+const oneDay=86400000
+export function keptJoin(){
+  try{
+    const kept=JSON.parse(sessionStorage.getItem(joinReturn))
+    if(joinPattern.test(kept?.join) && kept.expires>Date.now() && kept.expires<=Date.now()+oneDay)
+      return {join:kept.join,expires:kept.expires}
+    sessionStorage.removeItem(joinReturn)
+  }catch{ /* The link can be opened again. */ }
+}
+export function forgetJoin(){
+  try{sessionStorage.removeItem(joinReturn)}catch{}
+}
 export function takeComputerRequest(initial=false){
   const hash=location.hash
+  if(hash.startsWith('#join=')){
+    // The code grants access: it leaves the address bar at once.
+    history.replaceState(null,'',location.pathname)
+    const join=hash.slice(6).toUpperCase()
+    if(!joinPattern.test(join)) return {invalid:true}
+    const request={join,expires:Date.now()+oneDay}
+    try{sessionStorage.setItem(joinReturn,JSON.stringify(request))}catch{}
+    return request
+  }
   const incoming=/^#(?:device|pair)(?:=|$)/i.test(hash)
   if(!incoming && !initial) return
   if(incoming) history.replaceState(null,'',location.pathname)
@@ -197,8 +221,9 @@ export function takeComputerRequest(initial=false){
     }
     return {invalid:true}
   }
-  if(hash || !previous || typeof previous.challenge!=='string' || !challengePattern.test(previous.challenge) ||
-     !Number.isSafeInteger(previous.expires) || previous.expires>expires) return
+  if(hash) return
+  if(!previous || typeof previous.challenge!=='string' || !challengePattern.test(previous.challenge) ||
+     !Number.isSafeInteger(previous.expires) || previous.expires>expires) return keptJoin()
   if(previous.expires<=now) return {invalid:true}
   return {challenge:previous.challenge,expires:previous.expires}
 }

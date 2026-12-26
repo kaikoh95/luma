@@ -350,6 +350,8 @@ progress.high{--fill:#d99c42}
 #workspace-signup:hover{text-decoration:underline;text-underline-offset:3px}
 #device-code{display:block;margin-top:12px;padding:15px 8px;text-align:center;letter-spacing:.13em;font:600 23px ui-monospace,monospace;color:#075b4f;border-radius:16px;background:var(--mint)}
 #computer-review .luma-modal-foot{flex-wrap:wrap}
+#computer-review [hidden]{display:none}
+#computer-review .luma-modal-body[hidden]+.luma-modal-foot{border-top:0}
 #computer-help,#computer-reply{font-size:13px}
 #computer-reply{color:#105e50}
 #computer-reply.warn{color:#993c25}

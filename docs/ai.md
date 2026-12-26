@@ -93,6 +93,6 @@ The coordinator keeps the conversation alive when a tab closes. Keep it awake wi
 
 When a turn can go on from verified work, choose [**Continue**](agent.md#continue-an-incomplete-task) on it. Check receipts first if a machine’s result is uncertain.
 
-The files of your chats are listed in **Storage**. A [native agent](agent-cli.md#native-agents-on-mac) may also use files and tools outside them. Other accounts need explicit grants on the receiving machine. See the [control guide](control.md) for screen sharing.
+The files of your chats are listed in **Storage**. A [native agent](agent-cli.md#native-agents-on-mac) may also use files and tools outside them. Another person needs the machine ticked for them. See the [control guide](control.md) for screen sharing.
 
-A member of your household has their own chats, notes and goals. A member’s requests go to a local model on the coordinator, never to an external service, an installed program or a paired computer.
+A person you [invite](sharing.md#invite-someone) has their own chats, notes and goals. Their chats can use the AI on the machines you ticked for them, and no other. **That AI runs as your user on the machine and can read files on it**, including projects, documents, SSH keys, browser data and the history and tools of your AI programs. On the main computer it can also reach Luma’s database and keys, even where your notes are **Off** for that person. [What they can reach](sharing.md#what-they-can-reach)

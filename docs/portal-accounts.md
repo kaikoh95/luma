@@ -18,7 +18,7 @@ To revoke access across browsers, open **Constellation → People** on the main 
 
 **Near you.** A device that is signed in to your account and open, but not paired, shows as a row with **Pair** and **Not now**. Being signed in pairs nothing.
 
-**Another person.** On the main computer, open **Constellation → People**. Choose **Add member**, then **Pair** on the member’s row. Send the private link only to that person. They sign in and open it. The first verified account to redeem the link claims it. Use **Manage access** to grant specific actions. [Installed apps need their own invitation](sharing.md#pair-then-grant-access).
+**Another person.** On the main computer or in the owner portal, open **Constellation → People → Invite** and enter their email address. They open the link and sign in with that address, and the link is standard. [Invite someone](sharing.md#invite-someone). [Installed apps need their own code](sharing.md#invite-someone).
 
 Codes and invitations last five minutes. To migrate a saved browser pairing, choose **Link existing Constellation to my account** in the original browser.
 
@@ -30,9 +30,9 @@ When an agent is connected to Luma, the portal also keeps a record for each work
 
 A Node portal keeps this record in `workspaces.json` in its data folder, beside `tasks.json`. A Cloudflare portal keeps it in tables of its own in the same Durable Object. Neither changes a file or a table that the portal already had. [Moving a Node portal to Cloudflare](cloud-hosting.md) does not take the record along, so `deploy.js migrate` and `deploy.js check` refuse a portal that holds one and move nothing.
 
-A signed-in workspace draws the same pages as your computer and reads your chats, notes and workflows from it over the encrypted connection. A member sees only their own chats and notes and the actions you granted.
+A signed-in workspace draws the same pages as your computer and reads your chats, notes and workflows from it over the encrypted connection. A member sees their own chats and notes, the machines you ticked and, unless you chose **Off**, your notes, goals, schedules and workflows. [What they can reach](sharing.md#what-they-can-reach)
 
-**A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Other accounts’ devices require an explicit grant and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
+**A linked workspace can authorize work.** A signed-in browser can send supported direct commands to the linked Luma account’s own machines. Another person’s actions need the machine ticked for them and review. The workspace can start eligible routines, manage its schedules and request supervised Mac screen access with separate consent. Only a link to the coordinator owner’s Luma account can manage coordinator notes and timers or list tmux sessions on a Mac or Linux coordinator.
 
 In **Advanced**, a linked owner workspace can also list sessions on a linked Mac or Linux desktop during approved screen sharing. [Attaching to tmux](install.md#attach-to-an-existing-tmux-session) lets the viewer type in existing sessions, even off screen. Your own pairing of a Mac coordinator has this access without approval, and so has every browser that can open that link.
 

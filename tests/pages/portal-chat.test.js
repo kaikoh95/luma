@@ -440,8 +440,9 @@ test('a sign-out clears the notes and the outbox of every scope, and a link that
     clear = press.indexOf('await clearDevice()'),
     leave = press.indexOf('location.replace')
   assert.ok(confirmed > 0 && confirmed < clear && clear < leave)
-  // The third is Unpair on the last screen of the Pair sheet.
-  assert.equal(count(script, 'clearDevice('), 4)
+  // The third is Unpair on the last screen of the Pair sheet. Two more drop what a person kept of the
+  // owner's things, once the owner has taken them back.
+  assert.equal(count(script, 'clearDevice('), 6)
   assert.equal(count(script, 'void clearDevice({pool:selected.pool,notes:null})'), 1)
   assert.equal(count(script, 'void clearDevice({pool:id,notes:engineShell?.shell.scope()??null})'), 1)
   // A session that has run out clears nothing.

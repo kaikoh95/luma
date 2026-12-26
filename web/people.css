@@ -1,0 +1,35 @@
+.people-host{margin-bottom:22px}
+.people-host .list-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 0}
+.people-host .list-title h2{margin:0}
+.people-host>.meta{margin:10px 2px 0;font-size:12px;line-height:1.55;color:var(--dim)}
+.people-plus{display:inline-flex}
+.people-plus svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.people-list{margin-top:14px;border:1px solid var(--line);border-radius:18px;background:var(--surface,#fff);overflow:hidden}
+.people-list>*+*{border-top:1px solid var(--line)}
+.people-open{box-sizing:border-box;width:100%;min-width:0;min-height:64px;display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:0;padding:12px;border:0;border-radius:0;background:none;color:var(--ink);font:inherit;text-align:start}
+button.people-open{cursor:pointer}
+button.people-open:hover{background:color-mix(in srgb,var(--paper) 75%,transparent)}
+button.people-open:focus-visible{outline:2px solid var(--teal);outline-offset:-3px;border-radius:15px}
+.people-face{width:40px;height:40px;display:grid;place-items:center;flex:none;background:var(--paper);border-radius:14px;color:var(--teal);font-size:16px;font-weight:580}
+.people-words{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.people-name{font-size:14px;font-weight:580;letter-spacing:-.025em}
+.people-words .meta{margin:0;font-size:12px;line-height:1.55;color:var(--dim)}
+.people-group{min-width:0;margin:0;padding:0;border:0}
+.people-group>legend{padding:0;margin-bottom:4px;font-size:13px;font-weight:530;color:var(--ink)}
+.people-group .check>span{min-width:0;overflow-wrap:anywhere}
+.people-levels{display:flex;flex-wrap:wrap;column-gap:20px}
+.people-note{margin:0;font-size:13px;line-height:1.55;color:var(--dim)}
+.people-switch,.people-device{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:38px;font-size:14px;color:var(--ink)}
+.people-device>span{min-width:0;overflow-wrap:anywhere}
+.people-switch .btn{min-width:64px;flex:none}
+.people-more>summary{cursor:pointer;min-height:36px;display:list-item;font-size:14px;font-weight:530;line-height:36px}
+.people-more>.btn{margin:6px 8px 0 0}
+@media(pointer:coarse),(max-width:600px){
+ .people-invite,.people-sheet .btn,.people-sheet .luma-modal-action,.people-sheet .check{min-height:44px}
+ .people-more>summary{line-height:44px}
+}
+/* The owner's things seen by another person: what only the owner may do is not offered. The door refuses it too. */
+.people-scope{display:flex;gap:6px;margin-bottom:8px}
+[data-borrowed] [data-start],[data-borrowed] button:is([data-key^="activate:"],[data-key^="again:"],[data-key^="lift:"]){display:none!important}
+[data-borrowed=view] :is(.library-create,[data-edit],.wf-remove,.wf-suggested,.note-list-pin,.note-list-edit,.note-list-restore,.note-list-transfer,.ne-buttons,.ne-commands),
+[data-borrowed=view] button:is([data-key^="edit:"],[data-key^="remove:"],[data-key^="pause:"],[data-key^="skip"],[data-key^="unskip"],[data-key="new"],[data-key="save"],[data-key="draft"]){display:none!important}

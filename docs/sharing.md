@@ -1,8 +1,37 @@
-# Share a device with another Luma account
+# Share your Luma with another person
 
-Each person needs their own membership. **My computer** grants owner access, including shared clipboard history. Keep those invitations for your own computers.
+Invite them by email. They sign in with that address and get their own membership: their own chats, notes and clipboard, the machines you ticked and, unless you choose **Off**, your notes, Universes and workflows. **My computer** grants owner access, including shared clipboard history. Keep those invitations for your own computers.
 
-If you want Sam to set timers on your Mac, [invite Sam as a member](#pair-then-grant-access), then grant just that action. Sam’s chats, notes and clipboard stay separate. Member chats and notes live on the host computer. Members have no [Universes](universe.md) and see nothing of yours. Removing the membership deletes their chats and the files in them, and that notebook.
+[Invite someone](#invite-someone) · [What they can reach](#what-they-can-reach) · [Privacy and removal](#privacy-and-removal)
+
+## Invite someone
+
+Your main computer needs to be [linked to Luma sync](install.md#encrypted-luma-sync-across-networks). Open **Constellation → People → Invite** on it, or in the linked owner portal.
+
+1. Enter their email address.
+2. Tick the **Machines** they may use. Nothing is ticked at first.
+3. Choose **Off**, **Can view** or **Can edit** for your notes, Universes and workflows. **Can view** is selected at first.
+4. Switch **Screen and terminal** on if they may ask for your screen.
+5. Choose **Send invitation**.
+
+The link works once, for seven days, and only for that address. They open it and sign in. If the email cannot be sent, Luma shows the link and **Copy link** so that you can send it yourself. **Resend** makes a new link and ends the earlier one. **Cancel invitation** withdraws it. Up to 10 invitations can wait at once. A portal that sends mail needs [four settings](../supabase/README.md#invitations-by-email).
+
+The portal vouches for the email address. Its operator could do so falsely, as with standard links, so use a [portal you trust](self-hosting.md).
+
+**Installed apps** are added separately. Open the person, then **More → Add an installed app**, and send them the code or private link. It works once for five minutes. They [enter it on the new computer](install.md#open-the-receiving-app).
+
+## What they can reach
+
+Select a person under **People** to change any of this, then choose **Save**.
+
+**AI on a ticked machine runs as your user there and can read files on it.** That covers your projects and documents, SSH keys, browser data, and the history, memory, tools and connected services of your AI programs. On the main computer it also covers Luma’s database and saved keys: they are encrypted, but in the present Mac builds the key is a file beside them that the same user can read. **Off** for your notes hides them from Luma’s pages, search and tools, not from AI on a ticked machine. Leave the main computer unticked for people you would not hand your laptop to.
+
+- **Machines.** They can use AI on a ticked machine and run everyday actions there, such as timers, links and apps.
+- **Can view.** They read your notes, workflows, goals and schedules, and their chats and search can read your Universes. They get no Universe page of yours. Your chats, drafts and clipboard stay yours.
+- **Can edit.** They also change them, under your name. Synced [Universes](universe.md) stay view only. They cannot run or start a workflow. A step they changed asks you before it runs, and a schedule they changed stays paused until you turn it on.
+- **Screen and terminal.** They can ask for a screen on a ticked machine. Somebody at that computer still presses **Allow**. The terminal is available inside an allowed session only. [Screen and terminal permissions](control.md)
+
+Settings, providers, keys, connections, people and updates are never open to them. A person added before this version keeps their earlier rights until you open their page and choose **Save**.
 
 ## Connect to the coordinator
 
@@ -24,27 +53,10 @@ On your main computer, open **Settings → Install Luma → Private network opti
 
 Restrict TCP 9443 to trusted devices. A connection to that port permits downloading installers. Native pairing and action traffic use TCP 9044. The administrator dashboard remains on loopback 9043. Luma binds the browser service directly to the Mac’s verified numeric Tailscale address. [Tailscale encrypts traffic between nodes](https://tailscale.com/docs/how-to/set-up-https-certificates). Browsers can limit HTTP features and display a warning. Luma does not request public certificates or publish a DNS name. Keep [Funnel](https://tailscale.com/docs/features/tailscale-funnel) off for this service. An [exit node](https://tailscale.com/docs/features/exit-nodes) is unnecessary.
 
-## Pair, then grant access
-
-On your main computer, open **Constellation → People → Add member**. Enter Sam’s name and choose **Add member**. For an existing member, choose **Pair** on their row. Check the selected name before creating an invitation.
-
-| How Sam connects | What you choose |
-| --- | --- |
-| Installed app through Luma sync | **Create member code** on the main computer. From the linked owner portal, choose **Pair → More options → Someone else**, select Sam and choose **Create invitation**. |
-| Installed app on your private network | On the member’s row, open **More options**, choose the Wi-Fi or Tailscale address under **Direct connection**, then **Create private link**. |
-| Web portal | On the main computer, choose **Pair → More options → Someone else**, choose Sam and send Sam the private web link. |
-
-Each way also starts under **Pair → More options → Someone else**. Each invitation works once for five minutes. Keep it open until Sam connects. Use a separate invitation for each app and web workspace.
-
-- **Installed app** — Sam [enters the pairing code or private link](install.md#open-the-receiving-app) on the new computer.
-- **Web portal** — Sam opens the web link, signs in with his own account and confirms. The first signed-in account to redeem the link claims it.
-
-A member’s requests go to a model that runs on your main computer. Installed AI programs and your other computers are never used for them. Without such a model, Luma says so.
-
-Members start without access to your computers. Under **People**, select **Manage access** on Sam’s row. Choose your Mac, select **Set a timer** and choose **Save access**. Review Sam’s requests on the receiving Mac. Access in the other direction requires Sam’s separate grant. [Screen and terminal permissions](control.md)
-
 ## Privacy and removal
 
-Trust the hub administrator. The Mac stores household data, including requests, drafts and shared clipboard text and attachments. Members can see the account directory. Each account’s linked portal can read synced clips from its own installed devices while those senders have sync enabled. Sharing a machine leaves this history private. A clipboard write from a different account needs approval. People using a receiving device may see its notes and activity.
+Trust the hub administrator. The Mac stores household data, including requests, drafts and shared clipboard text and attachments. Members can see the account directory. Each account’s linked portal can read synced clips from its own installed devices while those senders have sync enabled. Using a machine leaves this history private. A clipboard write from a different account needs approval. People using a receiving device may see its notes and activity.
 
-Under **People**, open the existing grant and choose **Revoke** to withdraw the actions and cancel affected pending requests. Work already running may finish. Removing a member disconnects their devices and removes their chats and the files in them, notes, goals, schedules, grants and shared clipboard history. Copy needed drafts first. Revoke the Tailscale machine share separately to remove that network access.
+**Access** on a person’s page cuts them off at once and keeps your choices. Turning it on again needs no new invitation. It cannot take back what they already read or what their browser copied. Their browser drops its copy when it next hears that access is off.
+
+**Remove** disconnects their devices and deletes their own chats and the files in them, notes, goals, schedules, grants and shared clipboard history. Copy needed drafts first. Revoke a Tailscale machine share separately to remove that network access.
