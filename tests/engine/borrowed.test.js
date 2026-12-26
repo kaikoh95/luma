@@ -19,7 +19,8 @@ test('the owner’s things open level by level, by a closed table', () => {
     ['knowledge.map', {}],
     ['start', start('universe.read')],
     ['notes.submit', {edit: {change: {op: 'edit'}}}],
-    ['start', start('workflows.save')],
+    // As the pages send it.
+    ['start', {...start('workflows.save'), base: 1, universe: 'u', wait: 20, review: false}],
     ['start', start('schedules.change', {op: 'edit'})],
     // Never, at any level.
     ['chats.list', {}],

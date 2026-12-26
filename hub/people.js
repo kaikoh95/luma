@@ -36,7 +36,8 @@ const CHANGES = {
   'schedules.change': new Set(['create', 'edit', 'remove', 'skip', 'unskip']),
   'goals.change': new Set(['create', 'edit', 'stop', 'accept', 'cancel', 'remove'])
 }
-const START = new Set(['action', 'input', 'key'])
+// base is the version that was edited. The pages send the other three with it.
+const START = new Set(['action', 'input', 'key', 'base', 'universe', 'wait', 'review'])
 
 export function allows(hub, id, entry, input) {
   if (id === 'owner') return false
