@@ -29,7 +29,7 @@ Linux requires kernel 4.18+, glibc 2.28+, the `libatomic` runtime library and `x
 
 ## Update Luma on a Mac
 
-When a newer release is out, the account menu in the app and in the portal shows it to the owner. Press **Update**. If something runs, choose **Stop and update** or **Later**. Luma downloads and checks the new version, closes and opens again. If it did not work, Luma is as it was and **Update** is still there. To know of a new version, Luma asks GitHub for the latest release once a day. It sends no version and no ID.
+When a newer release is out, the account menu in the app and in the portal shows it to the owner. Press **Update**. If something runs, choose **Stop and update** or **Later**. Luma downloads and checks the new version, closes and opens again. If it did not work, Luma is as it was and **Update** is still there. To know of a new version, Luma asks GitHub for the latest release when it starts, when you open the account menu, and once a day. It sends no version and no ID.
 
 This needs a signed app in a folder that you can write to, such as Applications, on an Apple silicon Mac. A power cut in the middle of the change can leave the earlier app in `/Applications/.Luma-update/old.app` and a copy of your data in `Luma.before-update` beside the Luma folder. Nothing is lost, and the next update removes both.
 

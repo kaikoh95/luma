@@ -110,6 +110,17 @@ test('a wrong checksum or another signer ends before the script starts', async t
   assert.equal(good.spawned.length, 1)
 })
 
+test('opening the account menu asks for a newer version, at most once a minute', async t => {
+  t.mock.timers.enable({apis: ['Date'], now: 1_000_000})
+  const {made, fetched} = await updater(t)
+  assert.equal((await made.fresh()).version, '999.0.0')
+  assert.equal(fetched.length, 1)
+  t.mock.timers.tick(60_000)
+  await made.fresh()
+  await made.fresh()
+  assert.equal(fetched.length, 2)
+})
+
 test('while something runs, an update needs the word to stop it', async t => {
   const view = {recent: () => [{run: 'one'}], run: () => ({state: 'running'})}
   const {made} = await updater(t, {view})
@@ -121,7 +132,7 @@ test('while something runs, an update needs the word to stop it', async t => {
 })
 
 test('the doors take the owner in the app and the portal, and no member or connected program', async () => {
-  const doors = updateDoors({state: () => 'state', update: () => 'started'})
+  const doors = updateDoors({fresh: async () => 'state', update: () => 'started'})
   const owner = {kind: 'device', origin: 'none', account: {standing: 'owner'}}
   const member = {...owner, account: {standing: 'member'}}
   const connection = {...owner, kind: 'connection'}

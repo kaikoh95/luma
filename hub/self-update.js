@@ -17,6 +17,7 @@ const HOSTS = ['github.com', 'objects.githubusercontent.com', 'release-assets.gi
 const VERSION = /^\d+\.\d+\.\d+$/
 const HOUR = 60 * 60 * 1000
 const STALL = 60 * 1000
+const MENU = 5 * 1000
 
 const refused = (code, status = 409) => Object.assign(Error(code), {code, status})
 
@@ -72,6 +73,7 @@ export function createUpdater({
   /** @type {ReturnType<typeof pick>} */
   let found = null
   let answered = 0
+  let asked = 0
   let seen = view
   let timer
   let updating = false
@@ -92,12 +94,13 @@ export function createUpdater({
     }
   }
 
-  async function look() {
+  async function look(patience = STALL) {
     if (!(await (signed ??= requirement()))) return
+    asked = Date.now()
     try {
       const reply = await fetcher(LATEST, {
         headers: {'User-Agent': 'Luma'},
-        signal: AbortSignal.any([closing.signal, AbortSignal.timeout(STALL)])
+        signal: AbortSignal.any([closing.signal, AbortSignal.timeout(patience)])
       })
       if (!reply.ok) return
       found = pick(await reply.json(), mine)
@@ -241,6 +244,11 @@ export function createUpdater({
       recording = now
     },
     state,
+    // The account menu was opened. Several windows that open it within a minute ask GitHub once.
+    async fresh() {
+      if (!updating && Date.now() - asked >= STALL) await look(MENU)
+      return state()
+    },
     update({version, stop}) {
       if (!found || version !== found.version) throw refused('update_not_offered')
       if (updating) throw refused('update_running')
@@ -272,7 +280,7 @@ export function updateDoors(updater) {
       lane: () => null,
       run: async call => {
         owner(call)
-        return updater.state()
+        return updater.fresh()
       }
     }),
     'update.start': Object.freeze({
