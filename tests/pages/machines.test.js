@@ -99,11 +99,11 @@ test('what a machine says of its Luma, first match first', () => {
     return [text, action, sign]
   }
   assert.deepEqual(updateWords(mac, {}), {text: '', action: null, sign: false})
-  assert.equal(updateWords(mac, {coordinator: true}).text, 'Update it on that machine once')
+  assert.equal(updateWords(mac, {coordinator: true}).text, 'Open Luma on it to update')
   assert.equal(updateWords({...mac, shared: true}, {coordinator: true}).text, '')
   assert.deepEqual(say({updating: true}, {...mac, online: false}), ['Updating…', null, false])
   assert.deepEqual(say({}, {...mac, online: false}), ['v1.2.2', null, false])
-  assert.deepEqual(say({version: null}), ['Update it on that machine once', 'download', false])
+  assert.deepEqual(say({version: null}), ['Open Luma on it to update', 'download', false])
   assert.deepEqual(say({version: null}, {...mac, platform: 'windows'}), ['', 'download', false])
   assert.deepEqual(say({}), ['v1.2.2 · v1.2.3 is out', 'update', true])
   assert.deepEqual(say({can: false}), ['v1.2.2 · v1.2.3 is out', 'download', true])

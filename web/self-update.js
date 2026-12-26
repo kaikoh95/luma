@@ -4,7 +4,7 @@ import icons from './icons.js'
 import {releasePage} from './release.js'
 
 const FAILED = 'The update didn’t work. Luma is as it was.'
-const BY_HAND = 'Update it on that machine once'
+const BY_HAND = 'Open Luma on it to update'
 const none = {text: '', action: null, sign: false}
 
 /** @param {any} device @param {any} row the machine's row of the pool */

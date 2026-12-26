@@ -4,7 +4,7 @@
 .machine-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;padding:6px 12px 6px 6px}
 .machine-row+.machine-row{border-top:1px solid var(--line)}
 .machine-open{flex:1 1 180px;min-width:0;min-height:52px;display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:0;padding:6px;border:0;border-radius:13px;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer}
-.machine-open:hover{background:var(--paper)}
+.machine-row:has(.machine-open:hover){background:color-mix(in srgb,var(--paper) 75%,transparent)}
 .machine-glyph{width:40px;height:40px;display:grid;place-items:center;flex:none;background:var(--paper);border-radius:14px;color:var(--teal)}
 .machine-glyph svg{width:21px;height:21px}
 .machine-words{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
