@@ -1376,8 +1376,16 @@ async function openMove(trigger){
     status('Couldn’t load the move guide. Refresh and try again.',true)
   }
 }
-const updating={call:(entry,input)=>engineShell.shell.engine.call(entry,input),refresh:()=>refreshState()}
-const askLogin=()=>void offerLogin({...updating,state:()=>latest})
+const updating={call:(entry,input)=>engineShell.shell.engine.call(entry,input),refresh:()=>refreshState(),desktop:id=>desktopLink(id)}
+const askLogin=()=>void offerLogin({...updating,state:()=>latest,page:openMachine})
+// The Desktops page with that Mac's screen, as the link in a chat opens it.
+function desktopLink(id){
+  if(!desktopCards().find(device=>device.id===id)?.actions.length) return
+  return ()=>{
+    view.go('desktops')
+    void desktopCards().find(device=>device.id===id)?.connect?.()
+  }
+}
 // Asks for a newer version and draws what came. Only the owner is asked for.
 function lookForUpdate(){
   if(latest?.account?.id!=='owner' || latest.account.role!=='owner' || !online || document.hidden) return

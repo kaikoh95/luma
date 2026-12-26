@@ -3,9 +3,12 @@
 // pairing or invitation.
 import {flip} from './people.js'
 
-const APPROVE = 'Allow Luma in System Settings → General → Login Items.'
 const HELPER = 'The login helper opens Luma.'
 const LABEL = 'Open Luma at login'
+const ALLOW = 'Allow Luma in Login Items. This turns on by itself.'
+
+// The Mac where the question's "Turn on" met macOS's refusal: its page says so as if its switch had been pressed.
+let turned
 
 // Whether the page is the own app of the Mac that this machine stands for.
 function thisMac(id, local) {
@@ -15,33 +18,65 @@ function thisMac(id, local) {
   )
 }
 
-/** @typedef {{call: (entry: string, input: object) => Promise<any>, refresh: () => unknown}} Doors */
+/**
+ * @typedef {{call: (entry: string, input: object) => Promise<any>, refresh: () => unknown,
+ *   local?: boolean, desktop?: (id: string) => (() => unknown) | undefined}} Doors
+ * local: the page is the Mac's own app. desktop: how to open that machine's screen from here, where it can be.
+ */
 
 /**
  * The part stays while the page does; `show` hands it each word the Mac tells.
- * @param {any} document @param {any} device
- * @param {Doors & {local?: boolean}} doors local: the page is the Mac's own app
+ * @param {any} document @param {any} device @param {Doors} doors
  * @returns {any}
  */
-export function loginPart(document, device, {call, refresh, local}) {
+export function loginPart(document, device, {call, refresh, local, desktop}) {
   const make = (tag, className, text = '') => Object.assign(document.createElement(tag), {className, textContent: text})
   const node = make('div', 'machine-login')
   let word, wanted, timer
+  let said = []
 
-  const set = on => call('login.set', {machine: device.id, on})
   // macOS opens its settings for a press on that Mac alone, so the press goes to the app and not to the hub.
   const native = () =>
     thisMac(device.id, local) ? /** @type {any} */ (globalThis).webkit?.messageHandlers?.lumaLogin : undefined
   const toggle = flip(document, LABEL, false, on => {
     // One press at a time: another one while waiting changes nothing.
     if (wanted !== undefined) return toggle.set(wanted)
+    if (word === 'approve') {
+      toggle.set(false)
+      return allow()
+    }
     wanted = on
-    if (on && word === 'approve') native()?.postMessage('settings')
     node.classList.add('waiting')
     toggle.node.setAttribute('aria-busy', 'true')
     timer = setTimeout(settle, 15_000)
-    void set(on).then(() => refresh(), settle)
+    void call('login.set', {machine: device.id, on}).then(() => refresh(), settle)
   })
+
+  function draw() {
+    const helper = word === 'helper'
+    const parts = [helper ? make('strong', 'machine-login-name', LABEL) : toggle.row]
+    if (helper) parts.push(make('p', 'people-note', HELPER))
+    node.replaceChildren(...parts, ...said)
+  }
+
+  // macOS holds it back until the person allows Luma on that Mac.
+  function allow() {
+    const app = native()
+    if (app) {
+      app.postMessage('settings')
+      said = [make('p', 'people-note', ALLOW)]
+    } else {
+      said = [make('p', 'people-note', `macOS is blocking this. Allow Luma on ${device.name} first.`)]
+      const screen = desktop?.(device.id)
+      if (screen) {
+        const open = make('button', 'btn', 'Open in Desktops')
+        open.type = 'button'
+        open.onclick = () => void screen()
+        said.push(open)
+      }
+    }
+    draw()
+  }
 
   function settle() {
     clearTimeout(timer)
@@ -53,20 +88,19 @@ export function loginPart(document, device, {call, refresh, local}) {
 
   node.show = next => {
     if (next === word) return
+    const pressed = wanted || turned === device.id
+    turned = undefined
     word = next
     settle()
-    const parts = [word === 'helper' ? make('strong', 'machine-login-name', LABEL) : toggle.row]
-    if (word === 'helper') parts.push(make('p', 'people-note', HELPER))
-    if (word === 'approve') {
-      parts.push(make('p', 'people-note', APPROVE))
-      if (native()) {
-        const open = make('button', 'btn', 'Open System Settings')
-        open.type = 'button'
-        open.onclick = () => native()?.postMessage('settings')
-        parts.push(open)
-      }
-    }
-    node.replaceChildren(...parts)
+    said = []
+    if (word === 'approve' && pressed) allow()
+    else draw()
+  }
+  // The page was left and is here again: what was said about a press is over.
+  node.reset = () => {
+    if (!said.length) return
+    said = []
+    draw()
   }
   return node
 }
@@ -75,13 +109,14 @@ let offering = false
 
 /**
  * Asks once whether Luma should open at login. The coordinator says whether it was ever answered.
- * @param {Doors & {state: () => any, local?: boolean, wait?: () => Promise<unknown>}} given
+ * @param {Doors & {state: () => any, page?: (id: string) => unknown, wait?: () => Promise<unknown>}} given
  */
 export async function offerLogin({
   state,
   call,
   refresh,
   local,
+  page,
   wait = () => new Promise(done => setTimeout(done, 2000))
 }) {
   if (offering) return
@@ -111,6 +146,18 @@ export async function offerLogin({
     })
     if (!yes) await set(false)
     await refresh()
+    // The Mac takes a moment to say what came of it.
+    for (let turn = 0; yes && turn < 8; turn++) {
+      const word = state()?.pool?.machines?.find(one => one.id === row.id)?.luma?.login
+      if (word === 'on') break
+      if (word === 'approve') {
+        turned = row.id
+        page?.(row.id)
+        break
+      }
+      await wait()
+      await refresh()
+    }
   } catch {
     /* The switch on the Mac's page stays. */
   } finally {

@@ -1,6 +1,6 @@
 # Open Luma at Mac login
 
-Turn on **Open Luma at login** on the Mac’s page under **Machines**, or in **Luma → Mac permissions…**. Luma then opens in the menu bar, without a window, when you log in to macOS. You still log in to the Mac yourself. **Quit Luma** keeps it closed until the next login. The switch does not reopen Luma after a crash. It is there for Luma installed in an Applications folder.
+Turn on **Open Luma at login** on the Mac’s page under **Machines**, or in **Luma → Mac permissions…**. Luma then opens in the menu bar, without a window, when you log in to macOS. You still log in to the Mac yourself. **Quit Luma** keeps it closed until the next login. The switch does not reopen Luma after a crash. It is there for Luma installed in an Applications folder. If macOS is blocking it, press the switch on that Mac and allow Luma in **System Settings → General → Login Items & Extensions**. The switch then turns on by itself.
 
 ## The Terminal helper, for recovery
 

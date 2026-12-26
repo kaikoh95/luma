@@ -129,7 +129,7 @@ export function machineList(host, {state, open, extra, update}) {
  * @param {any} host
  * @param {{state: any, id: string, back: () => void, extra?: (device: any, row: any) => any[] | null,
  *   settings?: any[] | null, access?: any[] | null,
- *   update?: Parameters<typeof updatePart>[2] & {local?: boolean}}} given
+ *   update?: Parameters<typeof updatePart>[2] & {local?: boolean, desktop?: (id: string) => any}}} given
  */
 export function machinePage(host, {state, id, back, extra, settings, access, update}) {
   const document = host.ownerDocument
@@ -203,8 +203,13 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
         return node
       }
     ])
+  const stood = host.querySelector('.machine-login')
   arrange(host, parts)
-  if (login) host.querySelector('.machine-login').show(login)
+  if (login) {
+    const part = host.querySelector('.machine-login')
+    if (!stood) part.reset()
+    part.show(login)
+  }
 }
 
 function readings(document, device, row, reserve, phone) {

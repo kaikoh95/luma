@@ -28,6 +28,7 @@ h2.machine-name{font-size:19px}
 .machine-login{display:grid;gap:6px;border:1px solid var(--line);border-radius:18px;background:var(--surface,#fff);padding:12px 18px}
 .machine-login .people-note{margin:0;text-wrap:pretty}
 .machine-login>.btn{justify-self:start;margin-top:4px}
+.machine-login>.btn{min-height:40px}
 .machine-login-name{font-size:14px;font-weight:400;line-height:38px;color:var(--ink)}
 .machine-login.waiting .people-switch .btn{opacity:.55}
 .machine-reserves{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}

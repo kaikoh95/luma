@@ -101,7 +101,14 @@ test('the switch Open Luma at login, by the word of the Mac', t => {
   globalThis.webkit = {messageHandlers: {lumaLogin: {postMessage: word => posted.push(word)}}}
   t.after(() => ['document', 'location', 'webkit'].forEach(name => delete globalThis[name]))
   const pressed = []
-  const update = {local: true, refresh: () => {}, call: async (entry, input) => pressed.push([entry, input])}
+  const screens = []
+  let reachable = true
+  const update = {
+    local: true,
+    refresh: () => {},
+    call: async (entry, input) => pressed.push([entry, input]),
+    desktop: id => (reachable ? () => screens.push(id) : undefined)
+  }
   const draw = login => {
     const machines = state.pool.machines.map(row => (row.id === 'mac' ? {...row, luma: {login}} : row))
     machinePage(node, {state: {...state, pool: {...state.pool, machines}}, id: 'mac', back: () => {}, update})
@@ -121,11 +128,29 @@ test('the switch Open Luma at login, by the word of the Mac', t => {
   assert.equal(flip().getAttribute('aria-busy'), 'false')
   draw('approve')
   assert.equal(flip().getAttribute('aria-checked'), 'false')
-  assert.match(says(), /Allow Luma in System Settings → General → Login Items\./)
-  assert.match(says(), /Open System Settings/)
-  node.querySelector('.machine-login > .btn').click()
+  assert.equal(node.querySelector('.machine-login > .btn'), null)
+  assert.doesNotMatch(says(), /Login Items|blocking/)
+  flip().click()
+  assert.equal(flip().getAttribute('aria-checked'), 'false')
+  assert.match(says(), /Allow Luma in Login Items\. This turns on by itself\./)
   assert.deepEqual(posted, ['settings'])
   assert.equal(pressed.length, 1, 'the hub is not asked to open anything')
+  draw('on')
+  assert.equal(flip().getAttribute('aria-checked'), 'true')
+  assert.doesNotMatch(says(), /Login Items/)
+  // Anywhere else.
+  globalThis.location = {hostname: 'luma.example.org', pathname: '/'}
+  draw('approve')
+  flip().click()
+  assert.match(says(), /macOS is blocking this\. Allow Luma on Desk first\./)
+  node.querySelector('.machine-login > .btn').click()
+  assert.deepEqual([screens, posted.length], [['mac'], 1])
+  reachable = false
+  draw('off')
+  draw('approve')
+  flip().click()
+  assert.match(says(), /blocking/)
+  assert.equal(node.querySelector('.machine-login > .btn'), null)
   draw('helper')
   assert.equal(flip(), null)
   assert.match(says(), /The login helper opens Luma\./)

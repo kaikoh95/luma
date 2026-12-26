@@ -546,6 +546,7 @@ final class PermissionGuide: NSObject {
     }
 
     func open(alertsFirst: Bool = false, fullControl: Bool = false, device: String? = nil) {
+        LoginItem.shared.forget()
         LoginItem.shared.refresh()
         guard !state.trustBusy else { window?.makeKeyAndOrderFront(nil); return }
         state.prepareControl(fullControl, device: device)
@@ -612,7 +613,7 @@ private struct PermissionPanel: View {
     @ObservedObject var state: PermissionGuideState
     var navigate: (DashboardNavigation.Destination) -> Void
     var close: () -> Void
-    @ObservedObject private var login = LoginItem.shared
+    private let login = LoginItem.shared
 
     var body: some View {
         if let device = state.configuring {
@@ -646,7 +647,7 @@ private struct PermissionPanel: View {
                     supervised
                     if !state.fullControlFirst { trustedControls }
                     if !state.alertsFirst { alerts }
-                    openAtLogin
+                    LoginRow(login: login)
                     Text(state.settingsHint ?? "If macOS asks you to restart Luma, quit and reopen the app.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -666,32 +667,6 @@ private struct PermissionPanel: View {
     }
 
     private var alerts: some View { permission(.notifications).cardStyle() }
-
-    private var openAtLogin: some View {
-        Group {
-            if let word = login.word {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Image(systemName: "power").foregroundStyle(.teal).accessibilityHidden(true)
-                        Text("Open Luma at login").font(.headline).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        if word != "helper" {
-                            Toggle("Open Luma at login", isOn: Binding(get: { word == "on" }, set: { on in
-                                login.set(on)
-                                if on && login.word == "approve" { login.openSettings() }
-                            })).labelsHidden().toggleStyle(.switch).tint(.teal)
-                        }
-                    }
-                    if word == "helper" { Text("The login helper opens Luma.") }
-                    if word == "approve" {
-                        Text("Allow Luma in System Settings → General → Login Items.")
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Open Settings…") { login.openSettings() }
-                    }
-                }.cardStyle()
-            }
-        }
-    }
 
     private var supervised: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -885,6 +860,31 @@ private struct PermissionPanel: View {
                 Button("Open Settings…") { state.settings(permission) }
                     .accessibilityLabel("Open \(permission.title) settings")
             }.disabled(state.requesting != nil)
+        }
+    }
+}
+
+struct LoginRow: View {
+    @ObservedObject var login: LoginItem
+
+    var body: some View {
+        if let word = login.word {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "power").foregroundStyle(.teal).accessibilityHidden(true)
+                    Text("Open Luma at login").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if word != "helper" {
+                        Toggle("Open Luma at login", isOn: Binding(get: { word == "on" }, set: { login.press($0) }))
+                            .labelsHidden().toggleStyle(.switch).tint(.teal)
+                    }
+                }
+                if word == "helper" { Text("The login helper opens Luma.") }
+                if word == "approve" && login.asked {
+                    Text("Allow Luma in Login Items. This turns on by itself.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }.cardStyle()
         }
     }
 }

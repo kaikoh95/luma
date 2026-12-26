@@ -113,6 +113,9 @@ final class Luma: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDel
            let window, (!window.isVisible || window.isMiniaturized),
            !permissions.isVisible, NSApp.modalWindow == nil { show() }
         bridge.refresh()
+        // Back from System Settings: the hub hears at once what was allowed there.
+        LoginItem.shared.refresh()
+        nap?.cancel()
         if let window, hub?.ready == true, let web, !web.isLoading, DashboardNavigation.isDashboard(web.url) {
             permissions.refreshDashboard(on: window, linked: LocalServer.linked(web.url))
         } else {

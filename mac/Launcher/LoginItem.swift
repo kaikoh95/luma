@@ -8,7 +8,14 @@ final class LoginItem: ObservableObject {
     static let shared = LoginItem()
 
     @Published private(set) var word: String?
+    // A press met macOS's refusal: the row says what to do until the word changes.
+    @Published private(set) var asked = false
     private var read: ContinuousClock.Instant?
+
+    init(word: String? = nil, asked: Bool = false) {
+        self.word = word
+        self.asked = asked
+    }
 
     // Only the installed app may ask macOS: a copy elsewhere would register itself.
     nonisolated static func word(bundle: String, home: String, lumaHome: String?, helper: Bool,
@@ -29,9 +36,10 @@ final class LoginItem: ObservableObject {
             event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
-    // At most one question to macOS in ten seconds.
+    // At most one question to macOS in ten seconds, and in two while the person may be allowing Luma.
     func current() -> String? {
-        if read.map({ ContinuousClock.now - $0 >= .seconds(10) }) ?? true { refresh() }
+        let fresh = Duration.seconds(word == "approve" ? 2 : 10)
+        if read.map({ ContinuousClock.now - $0 >= fresh }) ?? true { refresh() }
         return word
     }
 
@@ -42,7 +50,10 @@ final class LoginItem: ObservableObject {
             lumaHome: ProcessInfo.processInfo.environment["LUMA_HOME"],
             helper: FileManager.default.fileExists(atPath: home + "/Library/LaunchAgents/local.luma.mac.login.plist"),
             status: { SMAppService.mainApp.status })
-        if word != next { word = next }
+        if word != next {
+            word = next
+            asked = false
+        }
     }
 
     // An error changes nothing: the next word tells the truth.
@@ -52,6 +63,16 @@ final class LoginItem: ObservableObject {
         if on { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
         refresh()
     }
+
+    // The switch of the Mac permissions window.
+    func press(_ on: Bool) {
+        if word != "approve" { set(on) }
+        guard on, word == "approve" else { return }
+        asked = true
+        openSettings()
+    }
+
+    func forget() { asked = false }
 
     func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }

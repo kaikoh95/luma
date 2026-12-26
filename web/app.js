@@ -1009,9 +1009,17 @@ function nodesOf(markup){
   template.innerHTML=markup
   return [...template.content.children]
 }
-const updating={call:(entry,input)=>api('engine',{entry,input}),refresh:()=>refresh(true),local:true,
+const updating={call:(entry,input)=>api('engine',{entry,input}),refresh:()=>refresh(true),local:true,desktop:id=>desktopLink(id),
   draft:()=>window.lumaReloadStatus?.()==='draft'}
-const askLogin=()=>void offerLogin({...updating,state:()=>state})
+const askLogin=()=>void offerLogin({...updating,state:()=>state,page:id=>navigate('pool',id)})
+// The Desktops page with that Mac's screen, as the link in a chat opens it.
+function desktopLink(id){
+  if(!desktopCards().find(device=>device.id===id)?.actions.length) return
+  return ()=>{
+    navigate('desktops')
+    void desktopCards().find(device=>device.id===id)?.connect?.()
+  }
+}
 // Asks for a newer version and draws what came. Only the owner is asked for.
 function lookForUpdate(){
   if(!online || !state.engine || !ownerRow({})) return
