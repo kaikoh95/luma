@@ -28,7 +28,7 @@ Select a person under **People** to change any of this, then choose **Save**.
 
 - **Machines.** They can use AI on a ticked machine and run everyday actions there, such as timers, links and apps.
 - **Can view.** They read your notes, workflows, goals and schedules, and their chats and search can read your Universes. **Universes** in their web workspace lists your entries, to read only. Your chats, drafts and clipboard stay yours.
-- **Can edit.** They also change them, under your name. Synced [Universes](universe.md) stay view only. They cannot run or start a workflow. A step they changed asks you before it runs, and a schedule they changed stays paused until you turn it on.
+- **Can edit.** They also change them, under your name. [Universes](universe.md) stay view only. They cannot run or start a workflow. A step they changed asks you before it runs, and a schedule they changed stays paused until you turn it on.
 - **Screen and terminal.** They can ask for a screen on a ticked machine. Somebody at that computer still presses **Allow**. The terminal is available inside an allowed session only. [Screen and terminal permissions](control.md)
 
 Settings, providers, keys, connections, people and updates are never open to them. A person added before this version keeps their earlier rights until you open their page and choose **Save**.
