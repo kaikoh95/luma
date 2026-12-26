@@ -7,7 +7,7 @@ import {foundRows, pairSheet} from './pair-sheet.js'
  * @param {{
  *   api: (path: string, data: any) => Promise<any>, post: (path: string, data: any) => Promise<unknown>,
  *   state: () => any, more: () => {label: string, run: () => unknown}[],
- *   close: () => unknown, report: (message: string) => unknown, document?: Document
+ *   close: () => unknown, report: (message: string) => unknown, paired?: () => unknown, document?: Document
  * }} app
  */
 export function macPairing(app) {
@@ -27,7 +27,8 @@ export function macPairing(app) {
     status: async () => (await ask({op: 'status'})).open,
     cancel: () => ask({op: 'cancel'}).catch(() => {}),
     unpair: result => (result.deviceId ? app.post('unpair', {id: result.deviceId}) : app.post('linked/unpair', {})),
-    more: app.more
+    more: app.more,
+    paired: app.paired
   })
 
   return {

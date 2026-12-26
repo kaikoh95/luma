@@ -69,7 +69,7 @@ const keepLater = rows => {
  *   main: () => {name: string, ready: boolean, old: boolean} | null,
  *   signedIn: () => boolean, visible: () => boolean, macs: () => string[],
  *   unpair: () => Promise<unknown>, more: () => {label: string, run: () => unknown}[],
- *   places: () => Element[], document?: Document
+ *   places: () => Element[], paired?: () => unknown, document?: Document
  * }} workspace
  */
 export function portalPairing(workspace) {
@@ -150,6 +150,7 @@ export function portalPairing(workspace) {
     unpair: result =>
       result.own ? workspace.unpair() : workspace.task('devicePairing', {op: 'unpair', id: result.deviceId}),
     more: () => workspace.more(),
+    paired: () => workspace.paired?.(),
     note() {
       const mac = workspace.main()
       if (!mac) return

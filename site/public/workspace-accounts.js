@@ -5,7 +5,7 @@ import {peopleList} from '/people.js'
 // authenticated workspace again on creation, cancellation and redemption.
 const icon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`
 const pairingCode=/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}(?:-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{4}){5}$/
-export function workspaceAccounts({host,send,pair,report,people}){
+export function workspaceAccounts({host,send,pair,report,people,invited}){
   host.innerHTML='<div id="wa-people"></div>'
   const dialog=document.createElement('dialog')
   dialog.id='wa-dialog'
@@ -218,6 +218,7 @@ export function workspaceAccounts({host,send,pair,report,people}){
           const added=state.devices.find(d=>d.platform!=='web' && d.accountId===active.target && !active.known.has(d.id))
           if(active.seen || added){
             clear()
+            if(added) invited?.()
             report(added?added.name+' is now in Machines.':'Pairing closed. Check your Constellation for shared machines.')
           }
         }
@@ -225,7 +226,7 @@ export function workspaceAccounts({host,send,pair,report,people}){
       stamp=key
       const panel=$('wa-people')
       if(!owner) return panel.replaceChildren()
-      peopleList(panel,{state,email,toast:report,linked:true,send:people,addApp(id){
+      peopleList(panel,{state,email,toast:report,linked:true,send:people,invited,addApp(id){
         open()
         if(!active) return
         choose(true)

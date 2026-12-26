@@ -1,6 +1,7 @@
 // @ts-check
 // The list of machines and the page of one, in the app and in the portal.
 import icons from './icons.js'
+import {loginPart} from './login-item.js'
 import {meter} from './pool.js'
 import {updatePart} from './self-update.js'
 import {phoneSummary} from './sidebar.js'
@@ -127,7 +128,8 @@ export function machineList(host, {state, open, extra, update}) {
 /**
  * @param {any} host
  * @param {{state: any, id: string, back: () => void, extra?: (device: any, row: any) => any[] | null,
- *   settings?: any[] | null, access?: any[] | null, update?: Parameters<typeof updatePart>[2]}} given
+ *   settings?: any[] | null, access?: any[] | null,
+ *   update?: Parameters<typeof updatePart>[2] & {local?: boolean}}} given
  */
 export function machinePage(host, {state, id, back, extra, settings, access, update}) {
   const document = host.ownerDocument
@@ -144,6 +146,11 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
   const reserve = state.pool?.reserve
   const more = beside(device, row, extra, update)
   const phone = phoneSummary(device)
+  const own = !device.shared && device.accountId === state.account?.id
+  const login =
+    update && own && state.account?.id === 'owner' && device.platform === 'macos' && device.online
+      ? row?.luma?.login
+      : null
   const parts = [
     ['back', 0, all],
     [
@@ -159,6 +166,7 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
           ...sides(document, more)
         )
     ],
+    ...(login ? [['login', [device.id], () => loginPart(document, device, /** @type {any} */ (update))]] : []),
     [
       'readings',
       [device.id, row?.metrics, row?.usage, row?.pressure, row?.sampledAt, reserve, phone, device.shared],
@@ -185,7 +193,6 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
     ])
   if (access?.length)
     parts.push(['access', [device.id, looks(access)], () => element(document, 'div', 'machine-access', ...access)])
-  const own = !device.shared && device.accountId === state.account?.id
   if (state.engine?.agents && own && ['macos', 'windows', 'linux'].includes(device.platform))
     parts.push([
       'agents',
@@ -197,6 +204,7 @@ export function machinePage(host, {state, id, back, extra, settings, access, upd
       }
     ])
   arrange(host, parts)
+  if (login) host.querySelector('.machine-login').show(login)
 }
 
 function readings(document, device, row, reserve, phone) {

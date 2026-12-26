@@ -91,6 +91,39 @@ test('the page of the coordinator, of a paired machine and of one that is gone',
   assert.equal(node.querySelector('button').textContent.trim(), 'Constellation')
 })
 
+test('the switch Open Luma at login, by the word of the Mac', t => {
+  const node = host()
+  // The part of the update uses the page's global document.
+  globalThis.document = node.ownerDocument
+  t.after(() => delete globalThis.document)
+  const pressed = []
+  const update = {local: true, refresh: () => {}, call: async (entry, input) => pressed.push([entry, input])}
+  const draw = login => {
+    const machines = state.pool.machines.map(row => (row.id === 'mac' ? {...row, luma: {login}} : row))
+    machinePage(node, {state: {...state, pool: {...state.pool, machines}}, id: 'mac', back: () => {}, update})
+  }
+  const flip = () => node.querySelector('[role=switch]')
+  const says = () => node.querySelector('.machine-login').textContent
+  draw(null)
+  assert.equal(node.querySelector('.machine-login'), null)
+  draw('off')
+  assert.equal(flip().getAttribute('aria-checked'), 'false')
+  flip().click()
+  assert.deepEqual(pressed, [['login.set', {machine: 'mac', on: true}]])
+  draw('off')
+  assert.equal(flip().getAttribute('aria-checked'), 'true', 'it waits for the word')
+  draw('on')
+  assert.equal(flip().getAttribute('aria-checked'), 'true')
+  assert.equal(flip().getAttribute('aria-busy'), 'false')
+  draw('approve')
+  assert.equal(flip().getAttribute('aria-checked'), 'false')
+  assert.match(says(), /Allow Luma in System Settings → General → Login Items\./)
+  assert.match(says(), /Open System Settings/)
+  draw('helper')
+  assert.equal(flip(), null)
+  assert.match(says(), /The login helper opens Luma\./)
+})
+
 test('what a machine says of its Luma, first match first', () => {
   const mac = {platform: 'macos', online: true, shared: false}
   const luma = {version: '1.2.2', latest: '1.2.3', behind: true, can: true, updating: false, failed: false}

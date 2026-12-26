@@ -7,6 +7,7 @@ import {sidebarStorage,remoteDesktops,desktopControl,bannerStack,profileName} fr
 import {loadSessionView} from '/tmux-card.js'
 import {view} from '/workspace-view.js'
 import {machineList,machinePage} from '/machines.js'
+import {offerLogin} from '/login-item.js'
 import {currentWorkspace,keepLink,resumeLink} from '/workspace-routes.js'
 import * as poolAPI from '/workspace-pools.js'
 import {paced,sessionBlocks,terminalAccess} from '/workspace-machines.js'
@@ -1376,6 +1377,7 @@ async function openMove(trigger){
   }
 }
 const updating={call:(entry,input)=>engineShell.shell.engine.call(entry,input),refresh:()=>refreshState()}
+const askLogin=()=>void offerLogin({...updating,state:()=>latest})
 // Asks for a newer version and draws what came. Only the owner is asked for.
 function lookForUpdate(){
   if(latest?.account?.id!=='owner' || latest.account.role!=='owner' || !online || document.hidden) return
@@ -2179,7 +2181,7 @@ async function run(fn,refresh=true){
   }
 }
 const accountView=workspaceAccounts({
-  host:$('account-details'),pair:()=>pairing.open(),report:message=>status(message),
+  host:$('account-details'),pair:()=>pairing.open(),report:message=>status(message),invited:()=>askLogin(),
   async people(data){
     const version=generation
     if(!online || !peer || peer.expires<=Date.now()) throw Error('Luma is offline right now.')
@@ -2449,7 +2451,8 @@ pairing=portalPairing({
     {label:'Private network',run:()=>window.open('/install','_blank','noopener,noreferrer')},
     {label:'Install Luma',run:()=>view.go('install')}
   ],
-  places:()=>[$('found-devices'),$('found-overview'),$('found-connect')]
+  places:()=>[$('found-devices'),$('found-overview'),$('found-connect')],
+  paired:()=>askLogin()
 })
 $('pair-start').onclick=$('link-pool').onclick=()=>pairing.open()
 setInterval(()=>void pairing.report(),60000)

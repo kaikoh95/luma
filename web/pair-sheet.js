@@ -17,7 +17,8 @@ const careful =
  *   cancel: () => unknown,
  *   unpair?: (result: NonNullable<Open['result']>) => unknown,
  *   note?: () => {text: string, choice?: Choice} | undefined,
- *   more?: () => Choice[]
+ *   more?: () => Choice[],
+ *   paired?: () => unknown
  * }} Sides
  */
 
@@ -69,6 +70,7 @@ export function pairSheet(sides) {
 
   function close() {
     const open = stage === 'main' || stage === 'confirm'
+    const paired = stage === 'done'
     turn++
     clearTimeout(timer)
     stage = ''
@@ -77,6 +79,7 @@ export function pairSheet(sides) {
     foot.replaceChildren()
     if (dialog.open) dialog.close()
     if (open) sides.cancel()
+    if (paired) sides.paired?.()
   }
   dialog.oncancel = event => {
     event.preventDefault()
@@ -279,6 +282,7 @@ export function pairSheet(sides) {
       action('Unpair', async () => {
         try {
           await sides.unpair?.(result)
+          stage = ''
           close()
         } catch (error) {
           say(sentence(error), true)

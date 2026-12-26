@@ -78,6 +78,7 @@ export const othersOf = state => (state.accounts ?? []).filter(a => a.id !== sta
  * @property {(id: string) => Array<{id: string, name: string, platform: string}> | null} [devices]
  * @property {(accountId: string, deviceId: string) => void} [disconnect]
  * @property {(accountId: string) => void} [addApp]
+ * @property {() => void} [invited] after an invitation was made and its sheet is closed
  */
 
 // The sheets that are open go on with the caller's newest state and doors.
@@ -146,13 +147,14 @@ export function peopleList(host, given) {
 const dialogs = () => /** @type {any} */ (window).LumaModal
 
 // The list may have been drawn anew while a sheet was open: focus goes back to the row that stands for the same one.
-function open(host, from, title, key, more = {}) {
+function open(host, from, title, key, /** @type {Record<string, any>} */ {after, ...more} = {}) {
   const sheet = dialogs().open({
     title,
     size: 'small',
     from,
     ...more,
     closed: () => {
+      if (after) queueMicrotask(after)
       if (from.isConnected) return
       const row = key && host.querySelector(`button[data-person="${CSS.escape(key)}"]`)
       ;(row || host.querySelector('.people-invite'))?.focus({preventScroll: true})
@@ -183,7 +185,7 @@ function group(document, legend, ...children) {
   return make(document, 'fieldset', 'people-group', make(document, 'legend', '', legend), ...children)
 }
 
-function flip(document, label, on, changed) {
+export function flip(document, label, on, changed) {
   const name = make(document, 'span', '', label)
   const node = press(document, 'btn', '', () => {
     set(node.getAttribute('aria-checked') !== 'true')
@@ -275,7 +277,9 @@ function showLink(sheet, email, link, more = '') {
 function inviteSheet(host, from) {
   const given = held(host)
   const document = host.ownerDocument
-  const sheet = open(host, from, 'Invite someone', '', {form: true})
+  let sent = false
+  const after = () => sent && held(host).invited?.()
+  const sheet = open(host, from, 'Invite someone', '', {form: true, after})
   if (given.linked === false) {
     sheet.body.append(make(document, 'p', '', 'To invite people, sign in to kaikoh.io first.'))
     foot(
@@ -313,6 +317,7 @@ function inviteSheet(host, from) {
     button.disabled = true
     try {
       const answer = await held(host).send({op: 'invite', email: address, ...made.read()})
+      sent = true
       if (answer?.sent === false && answer.link) return showLink(sheet, address, answer.link, WHY[answer.reason])
       sheet.close()
       held(host).toast(`Invitation sent to ${address}.`)

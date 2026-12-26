@@ -10,6 +10,7 @@ import {readChats,localConversation,screenTaskTurn,recordScreenTask} from './cha
 import {localReader} from './local-snapshot.js'
 import {poolPanel} from './pool.js'
 import {machineList,machinePage} from './machines.js'
+import {offerLogin} from './login-item.js'
 import {loadSessionView} from './tmux-card.js'
 import {ownerScreens,overlays,screenPath,parsePage,writeRoute,notePathId,universeNodePathId,itemPathId,machinePathId,itemTail,pageOf,stoppedSentence} from './routes.js'
 import {destinations,machines} from './destinations.js'
@@ -339,6 +340,7 @@ function pairingCompleted(device){
   close()
   toast(device.name+' connected')
   celebrate()
+  askLogin()
 }
 // Beside a code of the owner's account on a Mac that can share its screen.
 let countdownTimer
@@ -1007,8 +1009,9 @@ function nodesOf(markup){
   template.innerHTML=markup
   return [...template.content.children]
 }
-const updating={call:(entry,input)=>api('engine',{entry,input}),refresh:()=>refresh(true),
+const updating={call:(entry,input)=>api('engine',{entry,input}),refresh:()=>refresh(true),local:true,
   draft:()=>window.lumaReloadStatus?.()==='draft'}
+const askLogin=()=>void offerLogin({...updating,state:()=>state})
 // Asks for a newer version and draws what came. Only the owner is asked for.
 function lookForUpdate(){
   if(!online || !state.engine || !ownerRow({})) return
@@ -1024,7 +1027,7 @@ function drawPeople(){
   const host=$('#people-panel')
   if(!host) return
   if(!ownerRow({}) || state.account.role!=='owner') return host.replaceChildren()
-  peopleList(host,{state,toast,
+  peopleList(host,{state,toast,invited:askLogin,
     send:async op=>{
       const answer=await api('people',op)
       await refresh(true)
@@ -2142,7 +2145,7 @@ $('#chat-remote-dialog').addEventListener('close',()=>{
 const destinationCommand=destinations({...ui,api})
 const connections=connectionControls({...ui,api,copy,createInvite,canMove:movable,move:openHostMove,pair:()=>openPair()})
 // What the Pair sheet offers beside the code.
-const pairing=macPairing({api,post,state:()=>state,close:()=>{if(dialog.open) close()},report:toast,more:()=>[
+const pairing=macPairing({api,post,state:()=>state,close:()=>{if(dialog.open) close()},report:toast,paired:()=>askLogin(),more:()=>[
   ...(state.linkedMac?[{label:'Linked coordinator',run:()=>void command('link-mac').catch(e=>toast(e.message))}]:[]),
   {label:'Phone app',run:()=>pairForm(state.account?.id,true)},
   {label:'Private network',run:()=>void command('link-private').catch(e=>toast(e.message))}
