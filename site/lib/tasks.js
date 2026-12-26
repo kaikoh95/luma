@@ -14,6 +14,7 @@ import {universeSupabase} from '../../hub/universe-store.js'
 // Finite for older clients that pass the value to Date and JSON.
 const untilRemoved = Date.UTC(9999,11,31)
 const shortLifetime = 5 * 60000
+const inviteLifetime = 7 * 86400000
 const maxResult = 768 * 1024
 const maxPools = 256
 const receiptLifetime = 120000
@@ -30,7 +31,7 @@ function requireThat(ok, status = 403) {
 const fields = {
   startDevice:['challenge','label'], verifyDevice:['challenge','label','key','id'], finishDevice:['verifier'],
   provisionUniverse:['key','challenge','publicKey'], authorizeUniverse:['challenge'],
-  claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'],
+  claimDevice:['challenge'], myComputers:[], createWorkspace:['key','pin'], createInvite:['key','pin'],
   publicNoteStatus:['key','note'], sharePublicNote:['key','note','text'], revokePublicNote:['key','note'],
   persist: ['key'], create: ['key', 'pin'], activate: ['key', 'pin'],
   remove: ['key', 'pin'], disable: ['key'], peek: ['key'], receive: ['key'],
@@ -67,7 +68,19 @@ function stored(r){
   return n===2 || n===3 && (r.revision===0 ? r.box===null : box(r.box,131072)) ||
     n===4 && r.unchanged===true && hash(r.baseHash)
 }
+// The fields of one invitation mail. The portal hands them on and keeps none.
+function validInvite(body){
+  const {key,proof,to,code,machines,level}=body
+  return Object.keys(body).length===7 &&
+    typeof key==='string' && /^[A-Za-z0-9_-]{43}$/.test(key) &&
+    typeof proof==='string' && proof.length<=2048 && /^[A-Za-z0-9_-]+\.[a-f0-9]{64}$/.test(proof) &&
+    typeof to==='string' && to.length<=254 && /^[^\s@]+@[^\s@]+$/.test(to) &&
+    typeof code==='string' && /^[0-9A-HJKMNP-TV-Z]{24}$/.test(code) &&
+    Array.isArray(machines) && machines.length<=128 && machines.every(name=>typeof name==='string' && name.length<=200) &&
+    ['off','view','edit'].includes(level)
+}
 function valid(body) {
+  if (body?.op === 'sendInvite') return validInvite(body)
   if (typeof body?.op === 'string' && Object.hasOwn(pairFields, body.op)) return validPair(body)
   if (typeof body?.op === 'string' && Object.hasOwn(grantFields, body.op)) return validGrant(body)
   if (typeof body?.op === 'string' && Object.hasOwn(recordFields, body.op)) {
@@ -309,7 +322,7 @@ function registry(store, changed, removedKey) {
 
 // Single-process only. Every claim, revocation and reply is synchronous up to
 // the point where a specific HTTP request must wait for its counterpart.
-export function tasks({clientId, secret, supabase, origin, dir, store, publicNotes, record, receiveMs = 39000, sendMs = 38000}) {
+export function tasks({clientId, secret, supabase, origin, dir, store, publicNotes, record, inviteKey, receiveMs = 39000, sendMs = 38000}) {
   const host = new URL(origin).host
   const acl = supabase?.acl === true ? supabaseAcl(supabase) : null
   const root = Buffer.from(secret || '', 'base64url')
@@ -564,7 +577,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       const size=(item.storage?.box?.length||item.box?.length||0)+1024
       if(bytes+size>1024000) break
       bytes+=size
-      batch.push({pinHash:item.pinHash,id,...(item.storage?{storage:item.storage}:{box:item.box,...(item.chatMessage?{chatMessage:true}:{}),...(item.connector?{class:'connector'}:{})})})
+      batch.push({pinHash:item.pinHash,id,...item.who,...(item.storage?{storage:item.storage}:{box:item.box,...(item.chatMessage?{chatMessage:true}:{}),...(item.connector?{class:'connector'}:{})})})
       item.claimed = true
       item.box = undefined
       if(item.storage){item.operation=item.storage.op;item.storage=undefined}
@@ -724,6 +737,31 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
     return records[recordCalls[op]]({owner, computer, ...values})
   }
 
+  // Name and address of the inviter are what this portal signed for the computer, never what the computer says.
+  async function sendInvite(req,{key,proof:signed,to,code,machines,level}){
+    requireThat(!req.headers.origin)
+    routes.sweep()
+    const computer=proof('key',key), owner=routes.computer(computer)?.owner
+    requireThat(routes.key(computer) && owner)
+    const identity=pairing.readIdentity(signed)
+    requireThat(identity.account===owner && identity.email)
+    limit('invite:'+owner,30)
+    const project=publicSupabase(supabase)
+    const unsent=reason=>({sent:false,reason})
+    if(!project || !inviteKey) return unsent('off')
+    try{
+      const response=await fetch(project.url+'/functions/v1/luma-invite',{
+        method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000),
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+inviteKey},
+        body:JSON.stringify({owner,inviter:{name:identity.name||identity.email,email:identity.email},to,code,machines,level})
+      })
+      const {reason}=await response.json().catch(()=>({}))
+      if(response.status===200) return {sent:true}
+      if(response.status===429 && ['soon','day','busy'].includes(reason)) return unsent(reason)
+      return unsent(response.status===503 && reason==='off' ? 'off' : 'failed')
+    }catch{return unsent('failed')}
+  }
+
   async function run(req, res) {
     const b = req.body, {op} = b
     requireThat(routes, 503)
@@ -737,6 +775,7 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       limit('publicNotes:'+owner,60)
       return publicNotes.manage(op,proof('publicNote',owner+':'+b.note),b.text)
     }
+    if(op==='sendInvite') return sendInvite(req,b)
     if(op==='provisionUniverse' || op==='authorizeUniverse') return enrollUniverse(req,b)
     if(Object.hasOwn(grantFields,op)) return grants(req,b)
     if(Object.hasOwn(recordFields,op)) return recordOp(req,b)
@@ -804,7 +843,9 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
         const ids = await membership(auth)
         requireThat(routes.pin(pin) === grant && ids.has(grant.link.id))
       }
-      return deliver(res,{key,pin,nativeUpload,chatMessage:op==='chatMessage',noteFile:op==='noteFile',pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
+      // A first message with a session says who sends it, so that an invitation opens for its own address alone.
+      const who=op==='send' && !grant.active && typeof auth?.email==='string' ? {email:auth.email,name:auth.name} : undefined
+      return deliver(res,{key,pin,who,nativeUpload,chatMessage:op==='chatMessage',noteFile:op==='noteFile',pinHash:digest(b.pin),box:b.box,expires:Date.now()+sendMs,
         user,active:grant.active && !grant.link ? grant : null})
     }
     routes.sweep()
@@ -888,13 +929,13 @@ export function tasks({clientId, secret, supabase, origin, dir, store, publicNot
       if (op === 'disable') {
         keys.delete(key)
         for (const [id, route] of pins) if (route.key === key) pins.delete(id)
-      } else if (op === 'create' || op === 'createWorkspace') {
+      } else if (op === 'create' || op === 'createWorkspace' || op === 'createInvite') {
         requireThat(!pins.has(pin))
         let count = 0
         for (const route of pins.values()) if (route.key === key) count++
         requireThat(pins.size < 2048 && count < 64, 429)
         if(op==='createWorkspace') requireThat(routes.computer(key))
-        pins.set(pin, {key, expires:Math.min(keys.get(key), Date.now()+shortLifetime), active:false,
+        pins.set(pin, {key, expires:Math.min(keys.get(key), Date.now()+(op==='createInvite'?inviteLifetime:shortLifetime)), active:false,
           ...(op==='createWorkspace'?{personal:true}:{})})
       } else {
         requireThat(pins.get(pin)?.key === key)

@@ -19,7 +19,7 @@ function options(env){
       !/^[A-Za-z0-9_-]{43}$/.test(env.PORTAL_SECRET||'') ||
       Buffer.from(env.PORTAL_SECRET,'base64url').toString('base64url')!==env.PORTAL_SECRET)
     throw Error('Incomplete portal configuration')
-  return {origin,sync:true,supabase,secret:env.PORTAL_SECRET}
+  return {origin,sync:true,supabase,secret:env.PORTAL_SECRET,inviteKey:env.LUMA_INVITE_KEY}
 }
 
 export default {

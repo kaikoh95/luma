@@ -37,6 +37,28 @@ supabase db push --linked
 
 Keep [config.toml](config.toml) for local development. Hosted Auth, SMTP and provider settings belong to your own project. Keep secrets out of Git. The portal expects a hosted Supabase URL even when you test the SQL locally.
 
+## Invitations by email
+
+Luma can mail an invitation to someone you want to use your machines. The portal asks the Edge Function [luma-invite](functions/luma-invite), which sends the mail through [Resend](https://resend.com) with fixed words and a link to your own portal. The migration `luma_invitation_mail` keeps one row for each mail, a hash of the sending account and the time, for a day. It limits an account to one mail each 30 seconds and 20 a day, and everyone together to 50 an hour. No address is stored.
+
+| Secret | What it is |
+| --- | --- |
+| `RESEND_API_KEY` | Your Resend key, for a domain you have verified there. |
+| `LUMA_INVITE_FROM` | The sender, such as `Luma <luma@example.com>`. |
+| `LUMA_PORTAL` | Your portal's origin, such as `https://luma.example.com`. The mail's link goes there and nowhere else. |
+| `LUMA_INVITE_KEY` | A long random text of your own. The portal sends it, so set the same value on the portal. |
+
+Apply the migration, then set the secrets and deploy the function.
+
+```sh
+supabase secrets set RESEND_API_KEY=... LUMA_INVITE_FROM=... LUMA_PORTAL=https://luma.example.com LUMA_INVITE_KEY=...
+supabase functions deploy luma-invite --no-verify-jwt
+```
+
+Set `LUMA_INVITE_KEY` on the portal too: for the Cloudflare Worker with `npx wrangler secret put LUMA_INVITE_KEY` in `site/`, for the Node portal in its environment. Without these settings Luma shows you the link to send yourself.
+
+The portal vouches for who is invited and by whom: its operator could claim a false address.
+
 ## Upgrades
 
 Keep the original migration identifiers, including the two 12-digit versions. Add changes in new files with `supabase migration new <name>`. Test against a fresh local database before reviewing a linked dry run.

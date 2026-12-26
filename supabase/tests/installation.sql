@@ -137,3 +137,39 @@ begin
 end
 $test$;
 rollback;
+
+-- Invitation mails: only the function's role counts them, and a second one at once waits.
+do $test$
+declare
+  sent regclass := 'luma.invite_mail'::regclass;
+  take regprocedure := 'luma.invite_mail_take(text)'::regprocedure;
+begin
+  if not (select relrowsecurity from pg_class where oid = sent) then
+    raise exception 'invite_mail must use row-level security';
+  end if;
+  if has_table_privilege('anon', sent, 'select,insert,update,delete')
+     or has_table_privilege('authenticated', sent, 'select,insert,update,delete')
+     or has_function_privilege('anon', take, 'execute')
+     or has_function_privilege('authenticated', take, 'execute') then
+    raise exception 'Accounts must not reach the invitation mail limits';
+  end if;
+  if not has_schema_privilege('service_role', 'luma', 'usage')
+     or not has_function_privilege('service_role', take, 'execute') then
+    raise exception 'The invitation function cannot count its mails';
+  end if;
+end
+$test$;
+
+begin;
+set local role service_role;
+do $test$
+begin
+  if luma.invite_mail_take(repeat('a', 64)) <> 'ok' or luma.invite_mail_take(repeat('a', 64)) <> 'soon' then
+    raise exception 'A second invitation mail at once must wait';
+  end if;
+  if luma.invite_mail_take(repeat('b', 64)) <> 'ok' then
+    raise exception 'Another owner must not wait';
+  end if;
+end
+$test$;
+rollback;

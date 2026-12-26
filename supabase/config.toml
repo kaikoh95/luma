@@ -46,3 +46,7 @@ enabled = false
 
 [analytics]
 enabled = false
+
+# The portal calls this with its own key, so there is no account token to verify.
+[functions.luma-invite]
+verify_jwt = false

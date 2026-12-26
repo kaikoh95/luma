@@ -314,6 +314,7 @@ export function createPairing(parts) {
 
   return {
     signIdentity,
+    readIdentity,
     machineId,
     // The route of an invitation for one computer takes its first message from that computer alone.
     joiner: pin => joins.get(pin)?.joiner,
